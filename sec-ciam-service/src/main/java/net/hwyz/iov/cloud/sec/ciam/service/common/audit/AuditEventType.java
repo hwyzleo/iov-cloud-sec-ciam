@@ -64,6 +64,11 @@ public enum AuditEventType {
     AVATAR_UPLOAD_REQUESTED("AVATAR", "头像上传申请"),
     AVATAR_UPLOAD_COMPLETED("AVATAR", "头像上传完成"),
 
+    // ---- IVI 设备身份令牌（SEC-CIAM-DSN-CR-005）----
+    DEVICE_TOKEN_ISSUED("DEVICE_TOKEN", "设备令牌签发"),
+    DEVICE_TOKEN_FAILED("DEVICE_TOKEN", "设备令牌签发失败"),
+    DEVICE_TOKEN_REVOKED("DEVICE_TOKEN", "设备令牌会话撤销"),
+
     // ---- 车主认证 ----
     OWNER_CERT_CALLBACK("OWNER_CERT", "车主认证回调"),
     OWNER_CERT_QUERY("OWNER_CERT", "车主认证查询"),

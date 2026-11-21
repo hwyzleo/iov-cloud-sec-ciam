@@ -585,3 +585,46 @@ CREATE TABLE `ciam_user_consent` (
   KEY `idx_user_consent_type` (`user_id`, `consent_type`),
   KEY `idx_operate_time` (`operate_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='协议与营销同意表';
+
+-- ============================================================================
+-- SEC-CIAM-DSN-CR-005 IVI 设备身份令牌（V10 增量）
+-- 包含: ciam_device_session
+-- ============================================================================
+
+-- ----------------------------
+-- 19. ciam_device_session — IVI 设备会话表
+-- ----------------------------
+DROP TABLE IF EXISTS `ciam_device_session`;
+CREATE TABLE `ciam_device_session` (
+  `id`               BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `session_id`       VARCHAR(64)   NOT NULL                COMMENT '会话业务唯一标识（JWT session_id）',
+  `device_id`        VARCHAR(64)   NOT NULL                COMMENT '设备标识（服务端规范化，取 VIAM deviceSn）',
+  `device_principal` VARCHAR(128)  NOT NULL                COMMENT 'VIAM 安全主体ID',
+  `client_id`        VARCHAR(64)   NOT NULL                COMMENT 'OAuth 客户端标识',
+  `client_type`      VARCHAR(32)   NOT NULL                COMMENT '终端类型：固定 IVI',
+  `scope`            VARCHAR(1024) NOT NULL                COMMENT '冻结的授权范围（空格分隔）',
+  `vehicle_id`       VARCHAR(32)   NOT NULL                COMMENT 'VIN（服务端查 VMD 得到的绑定快照）',
+  `session_status`   TINYINT       NOT NULL DEFAULT 1      COMMENT '会话状态：1-有效，0-已撤销，2-已过期/被替换',
+  `proof_type`       VARCHAR(24)   NOT NULL                COMMENT '证明类型：MTLS_CERT / KEY_SIGNATURE',
+  `proof_digest`     VARCHAR(64)   NOT NULL                COMMENT '证明不可逆摘要（SHA-256，不存原文）',
+  `issued_at`        DATETIME(3)   NOT NULL                COMMENT '签发时刻（UTC）',
+  `last_renewed_at`  DATETIME(3)   DEFAULT NULL            COMMENT '最近续期时刻（UTC）',
+  `expire_time`      DATETIME(3)   NOT NULL                COMMENT '到期绝对时刻（UTC）',
+  `revoked_at`       DATETIME(3)   DEFAULT NULL            COMMENT '撤销时刻（UTC）',
+  `revoke_reason`    VARCHAR(64)   DEFAULT NULL            COMMENT '撤销/替换原因码',
+  `active_device_key` VARCHAR(64)  GENERATED ALWAYS AS (
+      CASE WHEN `session_status` = 1 AND `row_valid` = 1 THEN `device_id` ELSE NULL END
+  ) STORED COMMENT '活跃设备唯一键（生成列，仅用于唯一约束）',
+  `description`      VARCHAR(255)  DEFAULT NULL            COMMENT '备注',
+  `create_time`      DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
+  `create_by`        VARCHAR(64)   DEFAULT NULL            COMMENT '创建者',
+  `modify_time`      DATETIME(3)   DEFAULT NULL            COMMENT '修改时间（UTC）',
+  `modify_by`        VARCHAR(64)   DEFAULT NULL            COMMENT '修改者',
+  `row_version`      INT           NOT NULL DEFAULT 1      COMMENT '记录版本',
+  `row_valid`        TINYINT       NOT NULL DEFAULT 1      COMMENT '记录是否有效：1-有效，0-无效',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_device_session_id` (`session_id`),
+  UNIQUE KEY `uk_active_device` (`active_device_key`),
+  KEY `idx_device_status` (`device_id`, `session_status`),
+  KEY `idx_device_expire` (`expire_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='IVI 设备会话（SEC-CIAM-DSN-CR-005）';

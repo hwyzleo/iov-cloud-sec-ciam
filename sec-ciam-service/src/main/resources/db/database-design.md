@@ -80,6 +80,9 @@
 | 用户凭据校验 | `ciam_user_credential` | `uk_user_credential_type_valid (user_id, credential_type, row_valid)` |
 | 用户会话列表 | `ciam_session` | `idx_user_session_status (user_id, session_status)` |
 | 设备关联会话查询 | `ciam_session` | `idx_device_id (device_id)` |
+| 设备活跃会话唯一性 | `ciam_device_session` | `uk_active_device (active_device_key)` |
+| 设备会话签发/撤销收敛 | `ciam_device_session` | `idx_device_status (device_id, session_status)` |
+| 设备会话过期清理 | `ciam_device_session` | `idx_device_expire (expire_time)` |
 | 过期会话清理 | `ciam_session` | `idx_expire_time (expire_time)` |
 | 用户设备列表 | `ciam_device` | `idx_user_device_status (user_id, device_status)` |
 | 设备指纹识别 | `ciam_device` | `idx_device_fingerprint (device_fingerprint)` |
@@ -975,6 +978,66 @@
 
 ---
 
+### 19. ciam_device_session — IVI 设备会话表（SEC-CIAM-DSN-CR-005）
+
+用途：承载“无用户上下文”的 IVI 设备身份令牌会话（设备证明换取短时令牌）。
+`ciam_session.user_id` 为 NOT NULL，不能承载设备会话，故独立建表；不改既有用户会话语义。
+
+| # | 字段名 | 类型 | 可空 | 默认值 | 注释 |
+|---|--------|------|------|--------|------|
+| 1 | `id` | `BIGINT` | NO | AUTO_INCREMENT | 主键 |
+| 2 | `session_id` | `VARCHAR(64)` | NO | — | 会话业务唯一标识（JWT session_id） |
+| 3 | `device_id` | `VARCHAR(64)` | NO | — | 设备标识（服务端规范化，取 VIAM deviceSn） |
+| 4 | `device_principal` | `VARCHAR(128)` | NO | — | VIAM 安全主体ID |
+| 5 | `client_id` | `VARCHAR(64)` | NO | — | OAuth 客户端标识（ivi-capp） |
+| 6 | `client_type` | `VARCHAR(32)` | NO | — | 终端类型：固定 IVI |
+| 7 | `scope` | `VARCHAR(1024)` | NO | — | 冻结的授权范围（空格分隔） |
+| 8 | `vehicle_id` | `VARCHAR(32)` | NO | — | VIN（服务端查 VMD 得到的绑定快照） |
+| 9 | `session_status` | `TINYINT` | NO | `1` | 会话状态 |
+| 10 | `proof_type` | `VARCHAR(24)` | NO | — | 证明类型：MTLS_CERT / KEY_SIGNATURE |
+| 11 | `proof_digest` | `VARCHAR(64)` | NO | — | 证明不可逆摘要（SHA-256，不存证书/签名原文） |
+| 12 | `issued_at` | `DATETIME(3)` | NO | — | 签发时刻（UTC） |
+| 13 | `last_renewed_at` | `DATETIME(3)` | YES | `NULL` | 最近续期时刻（UTC） |
+| 14 | `expire_time` | `DATETIME(3)` | NO | — | 到期绝对时刻（UTC） |
+| 15 | `revoked_at` | `DATETIME(3)` | YES | `NULL` | 撤销/替换时刻（UTC） |
+| 16 | `revoke_reason` | `VARCHAR(64)` | YES | `NULL` | 撤销/替换原因码（SUPERSEDED 表示被续期替换） |
+| 17 | `active_device_key` | `VARCHAR(64)` | YES | 生成列 | 活跃设备唯一键：`session_status=1 AND row_valid=1` 时取 `device_id`，否则 `NULL` |
+| 18 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
+| 19 | `create_time` | `DATETIME(3)` | NO | `CURRENT_TIMESTAMP(3)` | 创建时间（UTC） |
+| 20 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
+| 21 | `modify_time` | `DATETIME(3)` | YES | `NULL` | 修改时间（UTC） |
+| 22 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
+| 23 | `row_version` | `INT` | NO | `1` | 记录版本 |
+| 24 | `row_valid` | `TINYINT` | NO | `1` | 记录是否有效 |
+
+状态枚举 `session_status`：
+
+| 值 | 含义 |
+|----|------|
+| 1 | 有效 |
+| 0 | 已撤销（受信服务撤销） |
+| 2 | 已过期/被替换（续期换新时不删除旧记录，可审计） |
+
+`proof_type`：`MTLS_CERT`（mTLS 叶子证书）、`KEY_SIGNATURE`（设备私钥对 nonce 签名）。
+
+索引策略：
+
+| 索引名 | 类型 | 字段 |
+|--------|------|------|
+| `PRIMARY` | 主键 | `(id)` |
+| `uk_device_session_id` | 唯一索引 | `(session_id)` |
+| `uk_active_device` | 唯一索引 | `(active_device_key)`：一设备一活跃会话的并发兜底 |
+| `idx_device_status` | 普通索引 | `(device_id, session_status)` |
+| `idx_device_expire` | 普通索引 | `(expire_time)` |
+
+约束与实现要点：
+- 同设备并发签发触发 `uk_active_device` 冲突 → 应用层返回 `701329 DEVICE_SESSION_CONFLICT`（可重试），不产生双活跃会话。
+- 不存证书/签名原文与访问令牌；`proof_digest` 仅用于幂等识别与冲突排障。
+- 会话保存签发时 VIN 快照，换件/解绑在续期时重新查询 VMD，不做长期映射缓存。
+- 无 `refresh_token`；续期 = 重新执行设备证明后换新会话（旧会话置 `session_status=2`）。
+
+---
+
 ## 附录：状态枚举汇总
 
 | 表名 | 字段 | 枚举值 |
@@ -1007,6 +1070,8 @@
 | `ciam_deactivation_request` | `review_status` | 0-待审, 1-通过, 2-驳回 |
 | `ciam_deactivation_request` | `execute_status` | 0-待执行, 1-已执行, 2-失败 |
 | `ciam_owner_cert_state` | `cert_status` | 0-未认证, 1-认证中, 2-已认证, 3-认证失败, 4-已失效 |
+| `ciam_device_session` | `session_status` | 1-有效, 0-已撤销, 2-已过期/被替换 |
+| `ciam_device_session` | `proof_type` | MTLS_CERT, KEY_SIGNATURE |
 
 ## 附录：标志位汇总
 
@@ -1044,6 +1109,7 @@
 | `ciam_deactivation_request` | `id` | `deactivation_request_id` |
 | `ciam_invitation_relation` | `id` | `relation_id` |
 | `ciam_owner_cert_state` | `id` | `owner_cert_id` |
+| `ciam_device_session` | `id` | `session_id` |
 
 ---
 
@@ -1074,6 +1140,7 @@ Java 枚举包路径：`net.hwyz.iov.cloud.sec.ciam.domain.enums`
 | `CheckStatus` | `ciam_deactivation_request.check_status` | 0-待校验, 1-通过, 2-不通过 |
 | `ExecuteStatus` | `ciam_deactivation_request.execute_status` | 0-待执行, 1-已执行, 2-失败 |
 | `CertStatus` | `ciam_owner_cert_state.cert_status` | 0-未认证, 1-认证中, 2-已认证, 3-认证失败, 4-已失效 |
+| `DeviceSessionStatus` | `ciam_device_session.session_status` | 0-已撤销, 1-有效, 2-已过期/被替换 |
 
 ### 字符串标签枚举（VARCHAR → LabelEnum）
 
@@ -1087,6 +1154,7 @@ Java 枚举包路径：`net.hwyz.iov.cloud.sec.ciam.domain.enums`
 | `ChallengeType` | `ciam_mfa_challenge.challenge_type` | sms-短信验证码, email-邮箱验证码 |
 | `ChallengeScene` | `ciam_mfa_challenge.challenge_scene` | new_device-新设备登录, geo_change-异地登录, high_risk-高风险操作 |
 | `DecisionResult` | `ciam_risk_event.decision_result` | allow-放行, challenge-挑战, block-阻断, kickout-强制下线 |
+| `ClientType` | `ciam_device_session.client_type` | 设备令牌固定 `IVI`（服务端配置，不接受请求体自报） |
 
 ### 标志位字段（TINYINT 0/1）
 

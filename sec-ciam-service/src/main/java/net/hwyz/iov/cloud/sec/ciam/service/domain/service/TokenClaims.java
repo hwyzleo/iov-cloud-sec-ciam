@@ -26,6 +26,8 @@ public class TokenClaims {
     private String scope;
     /** 会话业务唯一标识 */
     private String sessionId;
+    /** 车架号（vehicle_id，仅车辆类设备令牌携带，SEC-CIAM-DSN-CR-005） */
+    private String vehicleId;
     /** 签发者 */
     private String iss;
     /** 签发时间 */

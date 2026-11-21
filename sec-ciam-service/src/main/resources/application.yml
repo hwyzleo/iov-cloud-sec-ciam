@@ -1,5 +1,7 @@
-# CIAM 本地默认配置（SEC-CIAM-DSN-CR-004 §7）
-# 其余配置由 Nacos 提供；此处仅声明头像上传与 EDD-OSS Feign 的显式默认值。
+# CIAM 本地默认配置
+#   SEC-CIAM-DSN-CR-004 §7：头像上传与 EDD-OSS Feign 默认值
+#   SEC-CIAM-DSN-CR-005 §10.6：IVI 设备身份令牌
+# 其余配置由 Nacos 提供。
 ciam:
   avatar:
     upload:
@@ -7,6 +9,27 @@ ciam:
       enabled: ${CIAM_AVATAR_UPLOAD_ENABLED:true}
       # 归属登记 TTL：预签名 900 秒 + 60 秒余量
       registry-ttl-seconds: ${CIAM_AVATAR_UPLOAD_REGISTRY_TTL:960}
+  device-token:
+    # 功能开关（默认开启，见 2026-11-21 决策）；关闭时该 grant 统一返回 701330，不影响既有四类 grant
+    enabled: ${CIAM_DEVICE_TOKEN_ENABLED:true}
+    grant-type: urn:openiov:params:oauth:grant-type:device-identity
+    # 终端类型固定 IVI：ciam_oauth_client.client_type 语义为 public/confidential，不承载终端类型
+    client-type: IVI
+    # 获准使用设备身份 grant 的客户端（V11 迁移登记 ivi-capp）
+    allowed-client-ids: ${CIAM_DEVICE_TOKEN_CLIENT_IDS:ivi-capp}
+    # 设备令牌 scope 目录：账号级 scope 一律拒绝（701331）
+    device-scopes:
+      - vehicle.activation
+      - vehicle.privacy.report
+    # 短 TTL，无 refresh_token；续期 = 重新执行设备证明
+    token-ttl: PT15M
+    renew-before: PT5M
+    rate-limit:
+      per-device-per-minute: 12
+    revoke:
+      # 仅受信服务可调用 /api/service/device-session/v1/revoke（X-Caller-Service）
+      allowed-callers:
+        - sec-viam
 
 spring:
   cloud:
@@ -26,3 +49,11 @@ spring:
             # 1) edd-oss-api 将 name 改为 edd-oss（推荐，属 EDD-OSS 侧变更）；
             # 2) 或在此启用直连地址绕过服务发现（临时手段，失去负载均衡）。
             # url: ${CIAM_OSS_IMAGE_URL:}
+          # SEC-CIAM-DSN-CR-005 §10.6：VIAM 证明校验（连接 500ms / 读取 1s）
+          viamDeviceProofService:
+            connect-timeout: 500
+            read-timeout: 1000
+          # SEC-CIAM-DSN-CR-005 §10.6：VMD device→VIN 查询（连接 500ms / 读取 1s）
+          vehiclePartBindingService:
+            connect-timeout: 500
+            read-timeout: 1000

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -249,6 +250,57 @@ public class OAuthClientDomainService {
         if (!OAuthClientType.PUBLIC.getCode().equals(client.getClientType())) {
             throw new BusinessException(CiamErrorCode.CLIENT_TYPE_NOT_SUPPORTED,
                     "手机认证仅支持 public 客户端");
+        }
+
+        return client;
+    }
+
+    /**
+     * 设备身份令牌客户端准入校验（SEC-CIAM-DSN-CR-005 §10.4 步骤 1）。
+     * <p>
+     * 三重校验：配置允许清单 + 数据库客户端状态/类型 + 客户端登记的 grant_types。
+     * 终端类型不取本表 {@code client_type}（其语义为 public/confidential），
+     * 由服务端配置 {@code ciam.device-token.client-type} 固定。
+     *
+     * @param clientId         请求声明的客户端标识
+     * @param allowedClientIds 配置的允许清单
+     * @param grantType        设备身份 grant 类型
+     * @return 已启用且登记了该 grant 的客户端
+     * @throws BusinessException DEVICE_GRANT_NOT_ALLOWED（不在允许清单/未登记 grant/非 public）、
+     *                           CLIENT_NOT_FOUND（不存在）、CLIENT_DISABLED（已停用）
+     */
+    public OAuthClient requireDeviceTokenClient(String clientId,
+                                                Collection<String> allowedClientIds,
+                                                String grantType) {
+        if (clientId == null || clientId.isBlank()
+                || allowedClientIds == null || allowedClientIds.isEmpty()
+                || !allowedClientIds.contains(clientId)) {
+            throw new BusinessException(CiamErrorCode.DEVICE_GRANT_NOT_ALLOWED,
+                    "客户端未获准使用设备身份令牌");
+        }
+
+        OAuthClient client = clientRepository.findByClientId(clientId)
+                .orElseThrow(() -> new BusinessException(CiamErrorCode.CLIENT_NOT_FOUND));
+
+        if (client.getClientStatus() == null
+                || client.getClientStatus() != ClientStatus.ENABLED.getCode()) {
+            throw new BusinessException(CiamErrorCode.CLIENT_DISABLED);
+        }
+
+        if (!OAuthClientType.PUBLIC.getCode().equals(client.getClientType())) {
+            throw new BusinessException(CiamErrorCode.DEVICE_GRANT_NOT_ALLOWED,
+                    "设备身份令牌仅支持无内置密钥的 public 客户端");
+        }
+
+        List<String> registeredGrants = client.getGrantTypes() == null
+                ? List.of()
+                : Arrays.stream(client.getGrantTypes().split(","))
+                .map(String::trim)
+                .filter(entry -> !entry.isEmpty())
+                .toList();
+        if (!registeredGrants.contains(grantType)) {
+            throw new BusinessException(CiamErrorCode.DEVICE_GRANT_NOT_ALLOWED,
+                    "客户端未登记设备身份授权类型");
         }
 
         return client;

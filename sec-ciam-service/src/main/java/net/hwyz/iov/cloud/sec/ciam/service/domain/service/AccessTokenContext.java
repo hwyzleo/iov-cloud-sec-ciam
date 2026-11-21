@@ -30,8 +30,17 @@ public class AccessTokenContext {
     private final String scope;
     /** 会话业务唯一标识（session_id） */
     private final String sessionId;
+    /** 车架号（vehicle_id，仅车辆类设备令牌携带，SEC-CIAM-DSN-CR-005） */
+    private final String vehicleId;
     /** 相对有效期（秒） */
     private final int ttlSeconds;
     /** 绝对到期边界（可为 null，表示不额外收紧） */
     private final Instant expireBound;
+    /**
+     * sub 覆盖值（可为 null）。
+     * <p>
+     * 设备令牌使用 {@code device:<principal>} 前缀与用户令牌隔离（D005-08）；
+     * 为 null 时 sub 取 {@link #userId}，既有四类 grant 行为不变。
+     */
+    private final String subject;
 }

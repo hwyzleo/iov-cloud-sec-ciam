@@ -60,6 +60,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             "/api/open/oidc/v1/jwks",
             "/api/open/oauth/v1/token",
             "/api/open/oauth/v1/device",
+            "/api/ivi/auth/v1/token",
             "/api/vehicle/auth/v1/**",
             "/api/service/**",
             "/api/mpt/**",

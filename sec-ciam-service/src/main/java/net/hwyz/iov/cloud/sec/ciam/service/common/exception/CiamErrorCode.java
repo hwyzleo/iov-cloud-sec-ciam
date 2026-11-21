@@ -80,6 +80,15 @@ public enum CiamErrorCode implements ErrorCode {
     // ---- 设备 ----
     DEVICE_NOT_FOUND("701324", "设备不存在"),
 
+    // ---- 设备身份令牌（SEC-CIAM-DSN-CR-005 §10.5）----
+    DEVICE_PROOF_INVALID("701325", "设备证明无效"),
+    DEVICE_PROOF_UNAVAILABLE("701326", "设备证明校验依赖不可用"),
+    DEVICE_NOT_BOUND("701327", "设备无有效车辆绑定"),
+    DEVICE_DISABLED("701328", "设备已被阻断或退役"),
+    DEVICE_SESSION_CONFLICT("701329", "设备会话并发冲突，请重试"),
+    DEVICE_GRANT_NOT_ALLOWED("701330", "客户端未开通设备身份令牌授权"),
+    DEVICE_SCOPE_FORBIDDEN("701331", "设备令牌不得申请账号级授权范围"),
+
     // ---- 绑定与合并 ----
     UNBIND_LAST_IDENTITY("701401", "不能解绑最后一种登录方式"),
     MERGE_REQUEST_PENDING("701402", "存在待处理的合并申请"),

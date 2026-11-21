@@ -19,6 +19,8 @@
     <properties>
         <sec-ciam.version>0.0.1-SNAPSHOT</sec-ciam.version>
         <edd-oss.version>0.0.1-SNAPSHOT</edd-oss.version>
+        <sec-viam.version>0.0.1-SNAPSHOT</sec-viam.version>
+        <edd-vmd.version>0.0.1-SNAPSHOT</edd-vmd.version>
     </properties>
 
     <dependencies>
@@ -34,6 +36,20 @@
             <groupId>net.hwyz.iov.cloud.edd</groupId>
             <artifactId>edd-oss-api</artifactId>
             <version>${edd-oss.version}</version>
+        </dependency>
+
+        <!-- SEC-VIAM 设备证明校验契约（SEC-CIAM-DSN-CR-005 §10.7，VIAM CR-003） -->
+        <dependency>
+            <groupId>net.hwyz.iov.cloud.sec</groupId>
+            <artifactId>sec-viam-api</artifactId>
+            <version>${sec-viam.version}</version>
+        </dependency>
+
+        <!-- EDD-VMD device→VIN 只读查询契约（SEC-CIAM-DSN-CR-005 §10.7，VMD CR-076） -->
+        <dependency>
+            <groupId>net.hwyz.iov.cloud.edd</groupId>
+            <artifactId>edd-vmd-api</artifactId>
+            <version>${edd-vmd.version}</version>
         </dependency>
 
         <!-- 框架: 安全 -->

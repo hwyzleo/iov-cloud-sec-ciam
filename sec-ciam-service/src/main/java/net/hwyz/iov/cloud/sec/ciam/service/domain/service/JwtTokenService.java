@@ -30,6 +30,14 @@ public class JwtTokenService {
 
     static final String ISSUER = "https://account.openiov.top";
 
+    /**
+     * 车架号声明（SEC-CIAM-DSN-CR-005）。
+     * <p>
+     * SGW 对车辆类型（TBOX/IVI/ADCM）强制要求该声明并据此注入可信 {@code X-Vin}；
+     * framework-common 尚未定义该常量，故在 CIAM 内固定字面量，不改动框架仓库。
+     */
+    static final String CLAIM_VEHICLE_ID = "vehicle_id";
+
     private final JwkDomainService jwkDomainService;
 
     /**
@@ -86,9 +94,12 @@ public class JwtTokenService {
         RSAPrivateKey privateKey = jwkDomainService.getPrimaryPrivateKey();
         String keyId = jwkDomainService.getKeyId();
 
+        String subject = context.getSubject() == null || context.getSubject().isBlank()
+                ? context.getUserId() : context.getSubject();
+
         var builder = Jwts.builder()
                 .header().keyId(keyId).and()
-                .subject(context.getUserId())
+                .subject(subject)
                 .issuer(ISSUER)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiration))
@@ -99,6 +110,10 @@ public class JwtTokenService {
 
         if (context.getClientType() != null && !context.getClientType().isBlank()) {
             builder.claim(SecurityConstants.CLIENT_TYPE, context.getClientType());
+        }
+
+        if (context.getVehicleId() != null && !context.getVehicleId().isBlank()) {
+            builder.claim(CLAIM_VEHICLE_ID, context.getVehicleId());
         }
 
         return builder.signWith(privateKey, Jwts.SIG.RS256).compact();
@@ -158,6 +173,7 @@ public class JwtTokenService {
                     .clientType(claims.get(SecurityConstants.CLIENT_TYPE, String.class))
                     .scope(claims.get(SecurityConstants.SCOPE, String.class))
                     .sessionId(claims.get(SecurityConstants.SESSION_ID, String.class))
+                    .vehicleId(claims.get(CLAIM_VEHICLE_ID, String.class))
                     .iss(claims.getIssuer())
                     .iat(claims.getIssuedAt().toInstant())
                     .exp(claims.getExpiration().toInstant())
