@@ -89,6 +89,13 @@ public enum CiamErrorCode implements ErrorCode {
     DEVICE_GRANT_NOT_ALLOWED("701330", "客户端未开通设备身份令牌授权"),
     DEVICE_SCOPE_FORBIDDEN("701331", "设备令牌不得申请账号级授权范围"),
 
+    // ---- 绑定票据换用户令牌（SEC-CIAM-DSN-CR-006 D006-06）----
+    LOGIN_TICKET_INVALID("701332", "登录票据无效"),
+    LOGIN_TICKET_ALREADY_CONSUMED("701333", "登录票据已被使用"),
+    LOGIN_TICKET_EXPIRED("701334", "登录票据已过期"),
+    LOGIN_TICKET_MISMATCH("701335", "票据与设备或车辆不匹配"),
+    LOGIN_TICKET_SERVICE_UNAVAILABLE("701336", "票据服务不可用"),
+
     // ---- 绑定与合并 ----
     UNBIND_LAST_IDENTITY("701401", "不能解绑最后一种登录方式"),
     MERGE_REQUEST_PENDING("701402", "存在待处理的合并申请"),

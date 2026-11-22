@@ -124,8 +124,33 @@ public class DeviceSessionDomainService {
         return affected;
     }
 
-    private static String sanitizeReason(String reason) {
-        if (reason == null || reason.isBlank()) {
+    /**
+     * 收集撤销前该设备/会话下的活跃设备会话标识（SEC-CIAM-DSN-CR-006 D006-05）。
+     * <p>
+     * 设备会话撤销会联动失效关联的车机用户会话与 refresh，因此需在收敛状态前取到
+     * 被撤销的会话标识；只读，不修改状态。
+     *
+     * @param deviceId  设备标识（与 sessionId 二选一）
+     * @param sessionId 会话业务唯一标识（与 deviceId 二选一）
+     * @return 活跃设备会话标识列表
+     */
+    public List<String> collectActiveSessionIds(String deviceId, String sessionId) {
+        if (sessionId != null && !sessionId.isBlank()) {
+            return deviceSessionRepository.findBySessionId(sessionId.trim())
+                    .filter(session -> session.getSessionStatus() != null
+                            && session.getSessionStatus() == DeviceSessionStatus.ACTIVE.getCode())
+                    .map(session -> List.of(session.getSessionId()))
+                    .orElseGet(List::of);
+        }
+        if (deviceId == null || deviceId.isBlank()) {
+            return List.of();
+        }
+        return deviceSessionRepository.findByDeviceIdAndStatus(
+                        deviceId.trim(), DeviceSessionStatus.ACTIVE.getCode())
+                .stream().map(DeviceSession::getSessionId).toList();
+    }
+
+    private static String sanitizeReason(String reason) {        if (reason == null || reason.isBlank()) {
             return "REVOKED";
         }
         String trimmed = reason.trim();

@@ -70,6 +70,31 @@ public class RefreshTokenDomainService {
                                     String sessionId,
                                     String clientId,
                                     Instant expireTime) {
+        return issueRefreshToken(userId, sessionId, clientId, expireTime, null, null, null);
+    }
+
+    /**
+     * 签发设备绑定 Refresh Token（SEC-CIAM-DSN-CR-006 D006-03）。
+     * <p>
+     * 车机令牌绑定 {@code {accountId, device_session_id, vehicle_id, client_id, client_type}}，
+     * 后续续期按车辆维度做一致性校验；手机链路传入 {@code null} 即退化为既有行为。
+     *
+     * @param userId          用户业务唯一标识
+     * @param sessionId       会话业务唯一标识
+     * @param clientId        OAuth 客户端标识
+     * @param expireTime      绝对到期时间
+     * @param deviceSessionId 关联设备会话（可空）
+     * @param vehicleId       车辆 VIN（可空）
+     * @param clientType      客户端类型（可空）
+     * @return 原始 Refresh Token 字符串（仅此次返回，不落库）
+     */
+    public String issueRefreshToken(String userId,
+                                    String sessionId,
+                                    String clientId,
+                                    Instant expireTime,
+                                    String deviceSessionId,
+                                    String vehicleId,
+                                    String clientType) {
         String rawToken = generateRawToken();
         String fingerprint = TokenDigest.fingerprint(rawToken);
         Instant now = DateTimeUtil.getNowInstant();
@@ -79,6 +104,9 @@ public class RefreshTokenDomainService {
                 .userId(userId)
                 .sessionId(sessionId)
                 .clientId(clientId)
+                .deviceSessionId(deviceSessionId)
+                .vehicleId(vehicleId)
+                .clientType(clientType)
                 .tokenFingerprint(fingerprint)
                 .tokenStatus(TokenStatus.ACTIVE.getCode())
                 .issueTime(now)
@@ -86,8 +114,9 @@ public class RefreshTokenDomainService {
                 .build();
 
         refreshTokenRepository.insert(domain);
-        log.info("签发 Refresh Token: userId={}, sessionId={}, clientId={}, refreshTokenId={}",
-                userId, sessionId, clientId, domain.getRefreshTokenId());
+        log.info("签发 Refresh Token: userId={}, sessionId={}, clientId={}, refreshTokenId={}, boundDevice={}",
+                userId, sessionId, clientId, domain.getRefreshTokenId(),
+                deviceSessionId != null);
 
         return rawToken;
     }
@@ -169,6 +198,9 @@ public class RefreshTokenDomainService {
                 .userId(current.getUserId())
                 .sessionId(current.getSessionId())
                 .clientId(current.getClientId())
+                .deviceSessionId(current.getDeviceSessionId())
+                .vehicleId(current.getVehicleId())
+                .clientType(current.getClientType())
                 .tokenFingerprint(TokenDigest.fingerprint(newRawToken))
                 .parentTokenId(current.getRefreshTokenId())
                 .tokenStatus(TokenStatus.ACTIVE.getCode())
@@ -194,7 +226,35 @@ public class RefreshTokenDomainService {
                 clientType,
                 deviceId,
                 scope,
-                current.getExpireTime());
+                current.getExpireTime(),
+                current.getDeviceSessionId(),
+                current.getVehicleId(),
+                session != null ? session.getBindingRelationId() : null);
+    }
+
+    /**
+     * 判断设备绑定一致性（SEC-CIAM-DSN-CR-006 D006-03）。
+     * <p>
+     * 仅设备绑定令牌（{@code client_type=IVI}）参与校验：续期请求必须携带同一车辆的
+     * 有效 IVI 设备令牌，未携带或车辆不一致即视为不一致，由调用方撤销令牌族并拒绝。
+     * 历史行为（{@code client_type} 为 null）不改变既有四类 grant 行为。
+     *
+     * @param token              待轮换的 refresh token
+     * @param presentedVehicleId 请求侧设备令牌声明的车辆（未携带设备令牌时为 null）
+     * @return true 表示设备绑定不一致
+     */
+    public boolean isDeviceBindingViolated(RefreshToken token, String presentedVehicleId) {
+        if (token == null) {
+            return true;
+        }
+        String boundClientType = token.getClientType();
+        if (boundClientType == null || boundClientType.isBlank()) {
+            return false;
+        }
+        String boundVehicleId = token.getVehicleId();
+        return boundVehicleId == null || boundVehicleId.isBlank()
+                || presentedVehicleId == null || presentedVehicleId.isBlank()
+                || !boundVehicleId.equals(presentedVehicleId);
     }
 
     /**

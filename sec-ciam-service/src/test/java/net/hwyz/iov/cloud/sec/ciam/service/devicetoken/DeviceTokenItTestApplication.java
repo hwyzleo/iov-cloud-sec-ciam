@@ -7,16 +7,21 @@ import net.hwyz.iov.cloud.sec.ciam.service.common.security.PasswordEncoder;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceProofVerification;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceProofVerifier;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceTokenRateLimiter;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.LoginTicketConsumer;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.VehicleBindingFact;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.VehicleBindingResolver;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.DeviceAuthorizationService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.DeviceSessionDomainService;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.service.IviSessionDomainService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.JwtTokenService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.OAuthAuthorizationService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.OAuthClientDomainService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.OidcService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.RefreshTokenDomainService;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.service.SessionDomainService;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.service.UserDomainService;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.cache.RedisDeviceTokenRateLimiter;
+import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamBindingTicketProperties;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamDeviceTokenProperties;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.annotation.Value;
@@ -194,9 +199,18 @@ public class DeviceTokenItTestApplication {
     }
 
     @Bean
+    public SessionDomainService sessionDomainService(
+            net.hwyz.iov.cloud.sec.ciam.service.domain.repository.SessionRepository sessionRepository,
+            net.hwyz.iov.cloud.sec.ciam.service.domain.repository.RefreshTokenRepository refreshTokenRepository,
+            net.hwyz.iov.cloud.sec.ciam.service.domain.repository.DeviceRepository deviceRepository) {
+        return new SessionDomainService(sessionRepository, refreshTokenRepository, deviceRepository);
+    }
+
+    @Bean
     public OAuthAppService oAuthAppService(
             OAuthClientDomainService oAuthClientDomainService,
             DeviceSessionDomainService deviceSessionDomainService,
+            SessionDomainService sessionDomainService,
             DeviceProofVerifier deviceProofVerifier,
             VehicleBindingResolver vehicleBindingResolver,
             DeviceTokenRateLimiter deviceTokenRateLimiter,
@@ -211,10 +225,15 @@ public class DeviceTokenItTestApplication {
                 mock(OidcService.class),
                 oAuthClientDomainService,
                 deviceSessionDomainService,
+                sessionDomainService,
                 deviceProofVerifier,
                 vehicleBindingResolver,
                 deviceTokenRateLimiter,
+                mock(net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.LoginTicketConsumer.class),
+                mock(net.hwyz.iov.cloud.sec.ciam.service.domain.service.IviSessionDomainService.class),
+                mock(net.hwyz.iov.cloud.sec.ciam.service.domain.service.UserDomainService.class),
                 deviceTokenProperties,
+                new net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamBindingTicketProperties(),
                 auditLogger);
     }
 

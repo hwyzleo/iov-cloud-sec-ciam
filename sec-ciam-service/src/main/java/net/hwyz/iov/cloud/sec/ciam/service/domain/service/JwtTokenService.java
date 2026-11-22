@@ -38,6 +38,16 @@ public class JwtTokenService {
      */
     static final String CLAIM_VEHICLE_ID = "vehicle_id";
 
+    /**
+     * 车辆绑定关系声明（SEC-CIAM-DSN-CR-006 D006-03）。
+     */
+    static final String CLAIM_BINDING_RELATION_ID = "binding_relation_id";
+
+    /**
+     * 设备会话声明（SEC-CIAM-DSN-CR-006 D006-03）。
+     */
+    static final String CLAIM_DEVICE_SESSION_ID = "device_session_id";
+
     private final JwkDomainService jwkDomainService;
 
     /**
@@ -116,6 +126,14 @@ public class JwtTokenService {
             builder.claim(CLAIM_VEHICLE_ID, context.getVehicleId());
         }
 
+        if (context.getBindingRelationId() != null && !context.getBindingRelationId().isBlank()) {
+            builder.claim(CLAIM_BINDING_RELATION_ID, context.getBindingRelationId());
+        }
+
+        if (context.getDeviceSessionId() != null && !context.getDeviceSessionId().isBlank()) {
+            builder.claim(CLAIM_DEVICE_SESSION_ID, context.getDeviceSessionId());
+        }
+
         return builder.signWith(privateKey, Jwts.SIG.RS256).compact();
     }
 
@@ -174,6 +192,8 @@ public class JwtTokenService {
                     .scope(claims.get(SecurityConstants.SCOPE, String.class))
                     .sessionId(claims.get(SecurityConstants.SESSION_ID, String.class))
                     .vehicleId(claims.get(CLAIM_VEHICLE_ID, String.class))
+                    .bindingRelationId(claims.get(CLAIM_BINDING_RELATION_ID, String.class))
+                    .deviceSessionId(claims.get(CLAIM_DEVICE_SESSION_ID, String.class))
                     .iss(claims.getIssuer())
                     .iat(claims.getIssuedAt().toInstant())
                     .exp(claims.getExpiration().toInstant())

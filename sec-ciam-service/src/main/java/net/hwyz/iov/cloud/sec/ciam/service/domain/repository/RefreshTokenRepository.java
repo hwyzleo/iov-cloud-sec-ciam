@@ -49,4 +49,21 @@ public interface RefreshTokenRepository {
 
     /** 根据会话 ID 查询 */
     List<RefreshToken> findBySessionId(String sessionId);
+
+    /**
+     * 撤销该设备会话下所有活跃令牌（SEC-CIAM-DSN-CR-006 D006-05 撤销联动）。
+     *
+     * @param deviceSessionId 设备会话业务唯一标识
+     * @return 受影响行数
+     */
+    int revokeAllByDeviceSessionId(String deviceSessionId);
+
+    /**
+     * 查询“账号 + 车辆”维度下所有活跃令牌（SEC-CIAM-DSN-CR-006 预留的内部撤销能力）。
+     *
+     * @param userId    用户业务唯一标识
+     * @param vehicleId 车辆 VIN
+     * @return 活跃令牌列表
+     */
+    List<RefreshToken> findActiveByUserIdAndVehicleId(String userId, String vehicleId);
 }

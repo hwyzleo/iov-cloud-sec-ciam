@@ -30,6 +30,18 @@ public class RefreshTokenPo {
     @TableField("client_id")
     private String clientId;
 
+    /** 关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006） */
+    @TableField("device_session_id")
+    private String deviceSessionId;
+
+    /** 车辆 VIN（V12，SEC-CIAM-DSN-CR-006） */
+    @TableField("vehicle_id")
+    private String vehicleId;
+
+    /** 客户端类型（V12，SEC-CIAM-DSN-CR-006） */
+    @TableField("client_type")
+    private String clientType;
+
     @TableField("token_fingerprint")
     private String tokenFingerprint;
 

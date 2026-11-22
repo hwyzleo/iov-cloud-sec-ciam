@@ -29,6 +29,12 @@ public class RefreshTokenRotationResult {
     private final String scope;
     /** 绝对到期边界（继承父令牌/会话，不延长） */
     private final Instant expireTime;
+    /** 关联 IVI 设备会话（SEC-CIAM-DSN-CR-006；手机链路为 null） */
+    private final String deviceSessionId;
+    /** 车辆 VIN（SEC-CIAM-DSN-CR-006；手机链路为 null） */
+    private final String vehicleId;
+    /** 绑定关系标识（SEC-CIAM-DSN-CR-006；来自会话快照） */
+    private final String bindingRelationId;
 
     public RefreshTokenRotationResult(String newRefreshToken,
                                       String userId,
@@ -38,6 +44,21 @@ public class RefreshTokenRotationResult {
                                       String deviceId,
                                       String scope,
                                       Instant expireTime) {
+        this(newRefreshToken, userId, sessionId, clientId, clientType, deviceId, scope, expireTime,
+                null, null, null);
+    }
+
+    public RefreshTokenRotationResult(String newRefreshToken,
+                                      String userId,
+                                      String sessionId,
+                                      String clientId,
+                                      String clientType,
+                                      String deviceId,
+                                      String scope,
+                                      Instant expireTime,
+                                      String deviceSessionId,
+                                      String vehicleId,
+                                      String bindingRelationId) {
         this.newRefreshToken = newRefreshToken;
         this.userId = userId;
         this.sessionId = sessionId;
@@ -46,5 +67,8 @@ public class RefreshTokenRotationResult {
         this.deviceId = deviceId;
         this.scope = scope;
         this.expireTime = expireTime;
+        this.deviceSessionId = deviceSessionId;
+        this.vehicleId = vehicleId;
+        this.bindingRelationId = bindingRelationId;
     }
 }

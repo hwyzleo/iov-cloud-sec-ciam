@@ -20,7 +20,7 @@ public interface CiamRefreshTokenMapper extends BaseMapper<RefreshTokenPo> {
      * 故意去掉所有 MP 风格的符号，确保 PageHelper 能精准识别这是一个标准 Select 语句
      */
     @Select("<script>" +
-            "SELECT id, refresh_token_id, user_id, session_id, client_id, token_fingerprint, parent_token_id, token_status, issue_time, used_time, revoke_time, expire_time, description " +
+            "SELECT id, refresh_token_id, user_id, session_id, client_id, device_session_id, vehicle_id, client_type, token_fingerprint, parent_token_id, token_status, issue_time, used_time, revoke_time, expire_time, description " +
             "FROM ciam_refresh_token " +
             "WHERE row_valid = 1 " +
             "<if test='refreshTokenId != null and refreshTokenId != \"\"'> AND refresh_token_id = #{refreshTokenId} </if> " +

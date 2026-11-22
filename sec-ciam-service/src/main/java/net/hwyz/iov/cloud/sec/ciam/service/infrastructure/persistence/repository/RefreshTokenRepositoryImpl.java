@@ -114,4 +114,25 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
         return mapper.searchTokens(null, null, sessionId, null, null, null, null)
                 .stream().map(RefreshTokenPoConverter.INSTANCE::toDomain).collect(Collectors.toList());
     }
+
+    @Override
+    public int revokeAllByDeviceSessionId(String deviceSessionId) {
+        RefreshTokenPo update = new RefreshTokenPo();
+        update.setTokenStatus(TokenStatus.REVOKED.getCode());
+        update.setRevokeTime(Instant.now());
+        return mapper.update(update,
+                new LambdaUpdateWrapper<RefreshTokenPo>()
+                        .eq(RefreshTokenPo::getDeviceSessionId, deviceSessionId)
+                        .eq(RefreshTokenPo::getTokenStatus, TokenStatus.ACTIVE.getCode()));
+    }
+
+    @Override
+    public List<RefreshToken> findActiveByUserIdAndVehicleId(String userId, String vehicleId) {
+        return mapper.selectList(new LambdaQueryWrapper<RefreshTokenPo>()
+                        .eq(RefreshTokenPo::getUserId, userId)
+                        .eq(RefreshTokenPo::getVehicleId, vehicleId)
+                        .eq(RefreshTokenPo::getTokenStatus, TokenStatus.ACTIVE.getCode())
+                        .eq(RefreshTokenPo::getRowValid, 1))
+                .stream().map(RefreshTokenPoConverter.INSTANCE::toDomain).collect(Collectors.toList());
+    }
 }

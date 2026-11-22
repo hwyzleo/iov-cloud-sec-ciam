@@ -30,6 +30,14 @@ public class SessionPo {
     @TableField("client_id")
     private String clientId;
 
+    /** 关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006；手机链路为 NULL） */
+    @TableField("device_session_id")
+    private String deviceSessionId;
+
+    /** 车辆绑定关系标识（V12，SEC-CIAM-DSN-CR-006 票据事实） */
+    @TableField("binding_relation_id")
+    private String bindingRelationId;
+
     @TableField("client_type")
     private String clientType;
 

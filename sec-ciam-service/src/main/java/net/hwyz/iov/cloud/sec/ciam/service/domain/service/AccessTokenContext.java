@@ -32,6 +32,10 @@ public class AccessTokenContext {
     private final String sessionId;
     /** 车架号（vehicle_id，仅车辆类设备令牌携带，SEC-CIAM-DSN-CR-005） */
     private final String vehicleId;
+    /** 车辆绑定关系标识（binding_relation_id，SEC-CIAM-DSN-CR-006 D006-03） */
+    private final String bindingRelationId;
+    /** 关联设备会话（device_session_id，SEC-CIAM-DSN-CR-006 D006-03） */
+    private final String deviceSessionId;
     /** 相对有效期（秒） */
     private final int ttlSeconds;
     /** 绝对到期边界（可为 null，表示不额外收紧） */

@@ -1,5 +1,6 @@
 package net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.open;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
@@ -26,6 +27,9 @@ public class OpenOAuthController extends BaseController {
 
     private final OAuthAppService oAuthAppService;
 
+    private static final String AUTHORIZATION_HEADER = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
+
     /** 签发授权码（Authorization Code + PKCE） */
     @PostMapping("/authorize")
     public ApiResponse<Map<String, String>> authorize(@RequestBody @Valid AuthorizeRequest request) {
@@ -41,7 +45,8 @@ public class OpenOAuthController extends BaseController {
 
     /** 令牌交换（授权码 → Access Token + Refresh Token） */
     @PostMapping("/token")
-    public ApiResponse<Map<String, Object>> token(@RequestBody @Valid TokenRequest request) {
+    public ApiResponse<Map<String, Object>> token(@RequestBody @Valid TokenRequest request,
+                                                  HttpServletRequest httpRequest) {
         return switch (request.getGrantType()) {
             case "authorization_code" -> ApiResponse.ok(oAuthAppService.handleAuthorizationCodeGrant(
                     request.getCode(), request.getClientId(), request.getClientSecret(),
@@ -49,12 +54,24 @@ public class OpenOAuthController extends BaseController {
             case "client_credentials" -> ApiResponse.ok(oAuthAppService.handleClientCredentialsGrant(
                     request.getClientId(), request.getClientSecret(), request.getScope()));
             case "refresh_token" -> ApiResponse.ok(oAuthAppService.handleRefreshTokenGrant(
-                    request.getRefreshToken(), request.getClientId()));
+                    request.getRefreshToken(), request.getClientId(), extractBearerToken(httpRequest)));
             case "urn:ietf:params:oauth:grant-type:device_code" -> ApiResponse.ok(oAuthAppService.handleDeviceCodeGrant(
                     request.getDeviceCode(), request.getClientId()));
             default -> ApiResponse.fail(CiamErrorCode.INVALID_PARAM,
                     "不支持的授权类型: " + request.getGrantType());
         };
+    }
+
+    /**
+     * 提取请求携带的 Bearer 令牌（SEC-CIAM-DSN-CR-006：设备绑定 refresh 续期需设备令牌）。
+     */
+    private static String extractBearerToken(HttpServletRequest request) {
+        String header = request.getHeader(AUTHORIZATION_HEADER);
+        if (header == null || !header.startsWith(BEARER_PREFIX)) {
+            return null;
+        }
+        String token = header.substring(BEARER_PREFIX.length()).trim();
+        return token.isEmpty() ? null : token;
     }
 
     /** 发起设备授权 */

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.ivi.IviAuthController;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.OAuthAppService;
+import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamBindingTicketProperties;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamDeviceTokenProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,7 +46,8 @@ class IviAuthControllerTest {
                 .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
         objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new IviAuthController(oAuthAppService, properties))
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                        new IviAuthController(oAuthAppService, properties, new CiamBindingTicketProperties()))
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .build();
     }
@@ -106,7 +108,7 @@ class IviAuthControllerTest {
     }
 
     @Test
-    @DisplayName("缺必填字段（proof）→ 参数校验失败，不调用应用服务")
+    @DisplayName("缺必填字段（proof）→ 参数校验失败（701001），不调用应用服务")
     void missingProofRejected() throws Exception {
         String payload = """
                 {"grant_type": "%s", "client_id": "ivi-capp", "proof_type": "MTLS_CERT",
@@ -116,7 +118,8 @@ class IviAuthControllerTest {
         mockMvc.perform(post("/api/ivi/auth/v1/token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("701001"));
 
         verifyNoInteractions(oAuthAppService);
     }

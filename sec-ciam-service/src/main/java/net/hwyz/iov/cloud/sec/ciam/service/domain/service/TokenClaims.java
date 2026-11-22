@@ -28,6 +28,10 @@ public class TokenClaims {
     private String sessionId;
     /** 车架号（vehicle_id，仅车辆类设备令牌携带，SEC-CIAM-DSN-CR-005） */
     private String vehicleId;
+    /** 车辆绑定关系标识（binding_relation_id，SEC-CIAM-DSN-CR-006） */
+    private String bindingRelationId;
+    /** 关联设备会话（device_session_id，SEC-CIAM-DSN-CR-006） */
+    private String deviceSessionId;
     /** 签发者 */
     private String iss;
     /** 签发时间 */

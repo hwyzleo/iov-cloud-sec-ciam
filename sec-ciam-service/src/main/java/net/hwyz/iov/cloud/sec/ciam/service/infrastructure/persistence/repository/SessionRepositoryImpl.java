@@ -60,6 +60,27 @@ public class SessionRepositoryImpl implements SessionRepository {
     }
 
     @Override
+    public List<Session> findByDeviceIdAndClientTypeAndStatus(String deviceId, String clientType, int status) {
+        return mapper.selectList(
+                new LambdaQueryWrapper<SessionPo>()
+                        .eq(SessionPo::getDeviceId, deviceId)
+                        .eq(SessionPo::getClientType, clientType)
+                        .eq(SessionPo::getSessionStatus, status)
+                        .eq(SessionPo::getRowValid, 1))
+                .stream().map(converter::toDomain).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<Session> findByDeviceSessionIdAndStatus(String deviceSessionId, int status) {
+        return mapper.selectList(
+                new LambdaQueryWrapper<SessionPo>()
+                        .eq(SessionPo::getDeviceSessionId, deviceSessionId)
+                        .eq(SessionPo::getSessionStatus, status)
+                        .eq(SessionPo::getRowValid, 1))
+                .stream().map(converter::toDomain).collect(Collectors.toList());
+    }
+
+    @Override
     public int insert(Session entity) {
         return mapper.insert(converter.toPo(entity));
     }

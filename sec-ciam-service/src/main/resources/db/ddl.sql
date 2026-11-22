@@ -169,7 +169,9 @@ CREATE TABLE `ciam_session` (
   `user_id`          VARCHAR(64)   NOT NULL                COMMENT '用户业务唯一标识',
   `device_id`        VARCHAR(64)   DEFAULT NULL            COMMENT '设备业务唯一标识',
   `client_id`        VARCHAR(64)   DEFAULT NULL            COMMENT 'OAuth客户端标识',
-  `client_type`      VARCHAR(32)   NOT NULL                COMMENT '客户端类型：MOBILE（手机App，SEC-CIAM-DSN-CR-003）/app/mini_program/web/vehicle/admin',
+  `device_session_id` VARCHAR(64)  DEFAULT NULL            COMMENT '关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006）',
+  `binding_relation_id` VARCHAR(64) DEFAULT NULL           COMMENT '车辆绑定关系标识（V12，SEC-CIAM-DSN-CR-006 票据事实）',
+  `client_type`      VARCHAR(32)   NOT NULL                COMMENT '客户端类型：MOBILE（手机App，SEC-CIAM-DSN-CR-003）/IVI（车机绑定即登录，SEC-CIAM-DSN-CR-006）/app/mini_program/web/vehicle/admin',
   `scope`            VARCHAR(1024) DEFAULT NULL            COMMENT '登录时冻结的授权范围，空格分隔（V6）',
   `login_ip`         VARCHAR(64)   DEFAULT NULL            COMMENT '登录IP',
   `login_region`     VARCHAR(128)  DEFAULT NULL            COMMENT '登录地区',
@@ -190,6 +192,7 @@ CREATE TABLE `ciam_session` (
   UNIQUE KEY `uk_session_id` (`session_id`),
   KEY `idx_user_session_status` (`user_id`, `session_status`),
   KEY `idx_device_id` (`device_id`),
+  KEY `idx_device_session_id` (`device_session_id`),
   KEY `idx_expire_time` (`expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='会话表';
 
@@ -234,6 +237,9 @@ CREATE TABLE `ciam_refresh_token` (
   `user_id`           VARCHAR(64)   NOT NULL                COMMENT '用户业务唯一标识',
   `session_id`        VARCHAR(64)   NOT NULL                COMMENT '会话业务唯一标识',
   `client_id`         VARCHAR(64)   DEFAULT NULL            COMMENT '客户端标识',
+  `device_session_id` VARCHAR(64)   DEFAULT NULL            COMMENT '关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006）',
+  `vehicle_id`        VARCHAR(32)   DEFAULT NULL            COMMENT '车辆 VIN（V12，SEC-CIAM-DSN-CR-006 票据/设备令牌一致性校验后冻结）',
+  `client_type`       VARCHAR(32)   DEFAULT NULL            COMMENT '客户端类型：车机为 IVI（V12，SEC-CIAM-DSN-CR-006）',
   `token_fingerprint` CHAR(64)      NOT NULL                COMMENT '刷新令牌 SHA-256 指纹（TokenDigest.fingerprint，原值不落库）',
   `parent_token_id`   VARCHAR(64)   DEFAULT NULL            COMMENT '上一个刷新令牌业务标识',
   `token_status`      TINYINT       NOT NULL DEFAULT 1      COMMENT '令牌状态：1-有效，2-已轮换，3-已撤销，4-已过期',
@@ -253,6 +259,7 @@ CREATE TABLE `ciam_refresh_token` (
   UNIQUE KEY `uk_token_fingerprint` (`token_fingerprint`),
   KEY `idx_user_token_status` (`user_id`, `token_status`),
   KEY `idx_session_status` (`session_id`, `token_status`),
+  KEY `idx_device_vehicle` (`device_session_id`, `vehicle_id`, `token_status`),
   KEY `idx_expire_time` (`expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='刷新令牌表';
 

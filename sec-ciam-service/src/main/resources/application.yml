@@ -30,6 +30,20 @@ ciam:
       # 仅受信服务可调用 /api/service/device-session/v1/revoke（X-Caller-Service）
       allowed-callers:
         - sec-viam
+  binding-ticket:
+    # 功能开关（默认关闭，按环境开启）：关闭时 binding-ticket grant 统一返回 701330，不影响既有 grant
+    enabled: ${CIAM_BINDING_TICKET_ENABLED:false}
+    grant-type: urn:openiov:params:oauth:grant-type:binding-ticket
+    # 终端类型固定 IVI（不接受请求体自报）
+    client-type: IVI
+    # 获准使用绑定票据 grant 的客户端（V13 为其登记 binding-ticket grant 与 ivi.user.session scope）
+    allowed-client-ids: ${CIAM_BINDING_TICKET_CLIENT_IDS:ivi-capp}
+    # 车机用户令牌最小 scope 目录：与客户端已登记 scope 取交集，交集为空拒绝签发
+    user-scopes:
+      - ivi.user.session
+    # 用户 access token 60 分钟；设备绑定 refresh 30 天（同时作为 IVI 用户会话绝对到期边界）
+    access-ttl: PT60M
+    refresh-ttl: P30D
 
 spring:
   cloud:
@@ -57,3 +71,9 @@ spring:
           vehiclePartBindingService:
             connect-timeout: 500
             read-timeout: 1000
+          # SEC-CIAM-DSN-CR-006 D006-07：TSP 登录票据消费（连接 500ms / 读取 1s，超时 fail-closed）
+          tspLoginTicketService:
+            connect-timeout: 500
+            read-timeout: 1000
+            # 运维兜底：TSP 侧消费端点未启用/注册名不一致时可显式直连
+            # url: ${CIAM_TSP_LOGIN_TICKET_URL:}

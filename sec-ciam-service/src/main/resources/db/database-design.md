@@ -413,6 +413,8 @@
 | 19 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
 | 20 | `row_version` | `INT` | YES | `1` | 记录版本 |
 | 21 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
+| 22 | `device_session_id` | `VARCHAR(64)` | YES | `NULL` | 关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006） |
+| 23 | `binding_relation_id` | `VARCHAR(64)` | YES | `NULL` | 车辆绑定关系标识（V12，SEC-CIAM-DSN-CR-006 票据事实） |
 
 枚举 `client_type`：`app`, `mini_program`, `web`, `vehicle`, `admin`
 
@@ -441,6 +443,7 @@
 | `uk_session_id` | 唯一索引 | `(session_id)` |
 | `idx_user_session_status` | 普通索引 | `(user_id, session_status)` |
 | `idx_device_id` | 普通索引 | `(device_id)` |
+| `idx_device_session_id` | 普通索引 | `(device_session_id)`（V12，SEC-CIAM-DSN-CR-006） |
 | `idx_expire_time` | 普通索引 | `(expire_time)` |
 
 ---
@@ -605,6 +608,9 @@
 | 17 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
 | 18 | `row_version` | `INT` | YES | `1` | 记录版本 |
 | 19 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
+| 20 | `device_session_id` | `VARCHAR(64)` | YES | `NULL` | 关联 IVI 设备会话（V12，SEC-CIAM-DSN-CR-006） |
+| 21 | `vehicle_id` | `VARCHAR(32)` | YES | `NULL` | 车辆 VIN（V12，票据/设备令牌一致性校验后冻结） |
+| 22 | `client_type` | `VARCHAR(32)` | YES | `NULL` | 客户端类型：车机为 `IVI`，历史行为 `NULL`（V12） |
 
 状态枚举 `token_status`：
 
@@ -624,6 +630,7 @@
 | `uk_token_fingerprint` | 唯一索引 | `(token_fingerprint)` |
 | `idx_user_token_status` | 普通索引 | `(user_id, token_status)` |
 | `idx_session_status` | 普通索引 | `(session_id, token_status)` |
+| `idx_device_vehicle` | 普通索引 | `(device_session_id, vehicle_id, token_status)`（V12，SEC-CIAM-DSN-CR-006） |
 | `idx_expire_time` | 普通索引 | `(expire_time)` |
 
 ---
@@ -1038,8 +1045,37 @@
 
 ---
 
-## 附录：状态枚举汇总
+### 20. SEC-CIAM-DSN-CR-006 增量（车机绑定即登录）
 
+用途：车机持 IVI 设备令牌 + TSP 一次性票据换取用户令牌，需在用户会话与刷新令牌上记录设备维度绑定，以支持旋转、复用检测与撤销联动。
+
+迁移：`V12__alter_refresh_token_add_device_binding.sql`（仅加列与索引，不改既有唯一键与状态机；存量行为 NULL）、`V13__add_ivi_capp_binding_ticket_grant.sql`（幂等登记 `ivi-capp` 的 binding-ticket grant 与 `ivi.user.session` scope）。
+
+`ciam_refresh_token` 新增：
+
+| 字段名 | 类型 | 可空 | 说明 |
+|--------|------|------|------|
+| `device_session_id` | `VARCHAR(64)` | YES | 关联 `ciam_device_session.session_id` |
+| `vehicle_id` | `VARCHAR(32)` | YES | 车辆 VIN（票据与设备令牌一致性校验后冻结） |
+| `client_type` | `VARCHAR(32)` | YES | 车机为 `IVI`；历史行为 `NULL`（不参与设备维度校验） |
+
+`ciam_session` 新增：
+
+| 字段名 | 类型 | 可空 | 说明 |
+|--------|------|------|------|
+| `device_session_id` | `VARCHAR(64)` | YES | 关联设备会话，用于设备会话撤销时联动失效 |
+| `binding_relation_id` | `VARCHAR(64)` | YES | 绑定关系标识（票据事实快照，供续期重新签发 access token） |
+
+新增索引：`ciam_refresh_token.idx_device_vehicle (device_session_id, vehicle_id, token_status)`、`ciam_session.idx_device_session_id (device_session_id)`。
+
+语义要点：
+- 车机用户会话 `client_type=IVI`，`device_id` 取设备令牌声明；同设备重复换票时旧会话置 `session_status=2`（下线）并撤销其 refresh，不影响其它设备。
+- 设备会话撤销（`/api/service/device-session/v1/revoke`）按 `device_session_id` 联动：用户会话置 `0`（失效）+ refresh 置 `3`（已撤销）。
+- 续期时设备绑定令牌必须携带同一车辆的 IVI 设备令牌，缺失或不一致即撤销令牌族并返回 `701304`。
+
+---
+
+## 附录：状态枚举汇总
 | 表名 | 字段 | 枚举值 |
 |------|------|--------|
 | `ciam_user` | `user_status` | 0-待验证, 1-正常, 2-已锁定, 3-已禁用, 4-注销处理中, 5-已注销 |

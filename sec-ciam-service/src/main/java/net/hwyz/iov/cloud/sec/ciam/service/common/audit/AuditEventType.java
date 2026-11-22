@@ -69,6 +69,11 @@ public enum AuditEventType {
     DEVICE_TOKEN_FAILED("DEVICE_TOKEN", "设备令牌签发失败"),
     DEVICE_TOKEN_REVOKED("DEVICE_TOKEN", "设备令牌会话撤销"),
 
+    // ---- 车机绑定即登录（SEC-CIAM-DSN-CR-006 D006-07）----
+    BINDING_LOGIN_ISSUED("BINDING_LOGIN", "绑定票据换令牌成功"),
+    BINDING_LOGIN_REFRESHED("BINDING_LOGIN", "车机会话续期成功"),
+    BINDING_LOGIN_REJECTED("BINDING_LOGIN", "绑定票据换令牌失败"),
+
     // ---- 车主认证 ----
     OWNER_CERT_CALLBACK("OWNER_CERT", "车主认证回调"),
     OWNER_CERT_QUERY("OWNER_CERT", "车主认证查询"),

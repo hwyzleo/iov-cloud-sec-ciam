@@ -8,11 +8,13 @@ import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceProofVerification;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceProofVerifier;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.DeviceTokenRateLimiter;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.LoginTicketConsumer;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.VehicleBindingFact;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.gateway.VehicleBindingResolver;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.DeviceSession;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.OAuthClient;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.*;
+import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamBindingTicketProperties;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamDeviceTokenProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,10 +73,15 @@ class DeviceTokenGrantAppServiceTest {
                 mock(OidcService.class),
                 clientDomainService,
                 deviceSessionDomainService,
+                mock(SessionDomainService.class),
                 deviceProofVerifier,
                 vehicleBindingResolver,
                 rateLimiter,
+                mock(LoginTicketConsumer.class),
+                mock(IviSessionDomainService.class),
+                mock(UserDomainService.class),
                 properties,
+                new CiamBindingTicketProperties(),
                 auditLogger);
 
         when(clientDomainService.requireDeviceTokenClient(eq(CLIENT_ID), anyCollection(), anyString()))
