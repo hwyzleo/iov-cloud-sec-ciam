@@ -44,6 +44,13 @@ ciam:
     # 用户 access token 60 分钟；设备绑定 refresh 30 天（同时作为 IVI 用户会话绝对到期边界）
     access-ttl: PT60M
     refresh-ttl: P30D
+  ivi-user-session:
+    # SEC-CIAM-DSN-CR-007 §12：绑定解除后的 IVI 用户凭证撤销服务接口
+    # 仅受信 TSP 可调用 /api/service/ivi-user-session/v1/revoke-binding（X-Caller-Service）
+    allowed-callers:
+      - iov-tsp
+    # 目标会话客户端类型（车机用户会话固定 IVI）
+    client-type: IVI
 
 spring:
   cloud:

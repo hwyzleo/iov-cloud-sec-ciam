@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.sec.ciam.service.domain.repository;
 
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.Session;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,6 +41,37 @@ public interface SessionRepository {
      * @return 会话列表
      */
     List<Session> findByDeviceSessionIdAndStatus(String deviceSessionId, int status);
+
+    /**
+     * 按绑定关系筛选当前可撤销的会话（SEC-CIAM-DSN-CR-007 D007-02，无锁读）。
+     * <p>
+     * 条件：{@code binding_relation_id} + {@code user_id} + {@code client_type} +
+     * {@code session_status} + {@code row_valid=1}，按主键升序返回。
+     * <p>
+     * 四元组中的 VIN 不在此条件内：{@code ciam_session} 无 {@code vehicle_id} 列（CR-006 未新增，
+     * 本 CR 无 DDL），由调用方按会话已持久化的 refresh 令牌 {@code vehicle_id} 快照校验（§12 实施修订）。
+     * 锁定通过 {@link #findBySessionIdsForUpdate} 以主键等值锁完成，避免范围 next-key 锁与状态更新死锁。
+     *
+     * @param relationId 绑定关系标识
+     * @param userId     账号业务唯一标识
+     * @param clientType 客户端类型（车机为 IVI）
+     * @param status     会话状态（传 ACTIVE）
+     * @return 按主键升序的候选会话
+     */
+    List<Session> findActiveByBindingRelation(String relationId, String userId,
+                                              String clientType, int status);
+
+    /**
+     * 按会话业务标识集合以主键升序加行锁读取（SEC-CIAM-DSN-CR-007 D007-02）。
+     * <p>
+     * 使用主键等值锁（{@code session_id IN (...)} + {@code ORDER BY id} + {@code FOR UPDATE}），
+     * 固定加锁顺序为稳定主键顺序，避免同设备重签与解绑并发造成死锁。必须在事务中调用；
+     * 锁定后需复核会话状态，因等待行锁期间其它事务可能已完成撤销。
+     *
+     * @param sessionIds 会话业务唯一标识集合
+     * @return 按主键升序、已加行锁的会话（含已被其它事务变更的当前状态）
+     */
+    List<Session> findBySessionIdsForUpdate(Collection<String> sessionIds);
 
     /** 插入会话记录 */
     int insert(Session entity);

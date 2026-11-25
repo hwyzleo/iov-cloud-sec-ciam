@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,6 +45,8 @@ public class IviSessionDomainService {
     public static final String REASON_DEVICE_SESSION_REVOKED = "DEVICE_SESSION_REVOKED";
     /** 设备绑定不一致导致令牌族撤销原因 */
     public static final String REASON_DEVICE_BINDING_VIOLATION = "DEVICE_BINDING_VIOLATION";
+    /** 绑定关系解除（TSP 关系 RELEASED）撤销原因（SEC-CIAM-DSN-CR-007） */
+    public static final String REASON_BINDING_RELATION_RELEASED = "BINDING_RELATION_RELEASED";
 
     private final SessionRepository sessionRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -80,6 +83,68 @@ public class IviSessionDomainService {
                 session.getSessionId(), command.getClientId(), mask(command.getDeviceId()),
                 command.getDeviceSessionId());
         return session;
+    }
+
+    /**
+     * 按绑定关系撤销车机用户会话及其 refresh（SEC-CIAM-DSN-CR-007 D007-02/D007-03）。
+     * <p>
+     * 范围固定：{@code binding_relation_id} + {@code user_id} + {@code client_type=IVI} + 当前可撤销状态，
+     * 并按会话已持久化的 refresh {@code vehicle_id} 快照校验 VIN，避免误撤同账号其它车辆。
+     * 两步锁定：先无锁筛选候选并校验车辆，再按主键升序以等值锁 {@code FOR UPDATE} 固定加锁顺序，
+     * 避免范围 next-key 锁与状态更新索引变更的并发死锁；锁定后复核会话仍为 ACTIVE。
+     * 逐会话置 INVALID 并撤销其 refresh/令牌族；不更新 {@code ciam_device_session}，
+     * 不触碰手机会话与其它 relationId。
+     * <p>
+     * 必须在调用方事务内执行（本方法不声明事务，也不使用 {@code REQUIRES_NEW}），
+     * 以保证会话、refresh 与审计的原子回滚。重复调用幂等：已撤销会话不再命中或复核时被跳过，返回 0。
+     *
+     * @param relationId 绑定关系标识
+     * @param userId     账号业务唯一标识
+     * @param vehicleId  车辆 VIN
+     * @param clientType 客户端类型（车机为 IVI）
+     * @param reason     原因码（仅用于日志）
+     * @return 本次实际迁移（ACTIVE→INVALID）的会话数
+     */
+    public int invalidateByBindingRelation(String relationId, String userId, String vehicleId,
+                                           String clientType, String reason) {
+        if (isBlank(relationId) || isBlank(userId) || isBlank(vehicleId) || isBlank(clientType)) {
+            return 0;
+        }
+        String vin = vehicleId.trim();
+        List<Session> candidates = sessionRepository.findActiveByBindingRelation(
+                relationId.trim(), userId.trim(), clientType.trim(), SessionStatus.ACTIVE.getCode());
+
+        // 四元组中的 VIN 由会话已持久化的 refresh vehicle_id 快照校验（ciam_session 无该列，本 CR 无 DDL）
+        List<String> matchedSessionIds = new ArrayList<>();
+        int skipped = 0;
+        for (Session session : candidates) {
+            if (refreshTokenRepository.existsBySessionIdAndVehicleId(session.getSessionId(), vin)) {
+                matchedSessionIds.add(session.getSessionId());
+            } else {
+                skipped++;
+                log.warn("[binding-revoke] 会话车辆关联不匹配，跳过 relationId={} sessionId={}",
+                        mask(relationId), session.getSessionId());
+            }
+        }
+
+        Instant now = DateTimeUtil.getNowInstant();
+        int invalidated = 0;
+        if (!matchedSessionIds.isEmpty()) {
+            // 按主键升序加锁后复核：等待锁期间其它事务可能已完成撤销（幂等/并发安全）
+            for (Session session : sessionRepository.findBySessionIdsForUpdate(matchedSessionIds)) {
+                if (session.getSessionStatus() == null
+                        || session.getSessionStatus() != SessionStatus.ACTIVE.getCode()) {
+                    continue;
+                }
+                if (invalidateSession(session, now) > 0) {
+                    invalidated++;
+                }
+            }
+        }
+        log.info("[binding-revoke] 关系解除撤销 relationId={} userId={} vehicleId={} candidates={} revoked={} skipped={} reason={}",
+                mask(relationId), mask(userId), mask(vin), candidates.size(), invalidated, skipped,
+                reason == null ? REASON_BINDING_RELATION_RELEASED : reason);
+        return invalidated;
     }
 
     /**
@@ -205,12 +270,17 @@ public class IviSessionDomainService {
         }
     }
 
-    private void invalidateSession(Session session, Instant now) {
+    private int invalidateSession(Session session, Instant now) {
         session.setSessionStatus(SessionStatus.INVALID.getCode());
         session.setLogoutTime(now);
         session.setModifyTime(now);
-        sessionRepository.updateBySessionId(session);
+        int affected = sessionRepository.updateBySessionId(session);
         refreshTokenRepository.revokeAllBySessionId(session.getSessionId());
+        return affected;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private static String mask(String value) {

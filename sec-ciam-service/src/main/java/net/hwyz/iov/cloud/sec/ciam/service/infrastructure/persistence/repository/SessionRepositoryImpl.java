@@ -12,6 +12,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.mapper.Cia
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.po.SessionPo;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -77,6 +78,35 @@ public class SessionRepositoryImpl implements SessionRepository {
                         .eq(SessionPo::getDeviceSessionId, deviceSessionId)
                         .eq(SessionPo::getSessionStatus, status)
                         .eq(SessionPo::getRowValid, 1))
+                .stream().map(converter::toDomain).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<Session> findActiveByBindingRelation(String relationId, String userId,
+                                                     String clientType, int status) {
+        // D007-02：按关系/账号/终端类型筛选候选（无锁），VIN 由 refresh vehicle_id 快照校验
+        return mapper.selectList(
+                new LambdaQueryWrapper<SessionPo>()
+                        .eq(SessionPo::getBindingRelationId, relationId)
+                        .eq(SessionPo::getUserId, userId)
+                        .eq(SessionPo::getClientType, clientType)
+                        .eq(SessionPo::getSessionStatus, status)
+                        .eq(SessionPo::getRowValid, 1)
+                        .orderByAsc(SessionPo::getId))
+                .stream().map(converter::toDomain).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<Session> findBySessionIdsForUpdate(Collection<String> sessionIds) {
+        if (sessionIds == null || sessionIds.isEmpty()) {
+            return List.of();
+        }
+        // D007-02：主键等值锁 + 稳定主键顺序（避开范围 next-key 锁与状态更新索引变更的死锁）
+        return mapper.selectList(
+                new LambdaQueryWrapper<SessionPo>()
+                        .in(SessionPo::getSessionId, sessionIds)
+                        .orderByAsc(SessionPo::getId)
+                        .last("FOR UPDATE"))
                 .stream().map(converter::toDomain).collect(Collectors.toList());
     }
 

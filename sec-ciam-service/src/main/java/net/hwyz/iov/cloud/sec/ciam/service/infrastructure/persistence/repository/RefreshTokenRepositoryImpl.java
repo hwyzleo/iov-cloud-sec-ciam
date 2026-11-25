@@ -116,6 +116,16 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
     }
 
     @Override
+    public boolean existsBySessionIdAndVehicleId(String sessionId, String vehicleId) {
+        // D007-02：会话目标车辆由 refresh 令牌的 vehicle_id 快照判定（ciam_session 无 vehicle_id 列）
+        Long matched = mapper.selectCount(new LambdaQueryWrapper<RefreshTokenPo>()
+                .eq(RefreshTokenPo::getSessionId, sessionId)
+                .eq(RefreshTokenPo::getVehicleId, vehicleId)
+                .eq(RefreshTokenPo::getRowValid, 1));
+        return matched != null && matched > 0;
+    }
+
+    @Override
     public int revokeAllByDeviceSessionId(String deviceSessionId) {
         RefreshTokenPo update = new RefreshTokenPo();
         update.setTokenStatus(TokenStatus.REVOKED.getCode());

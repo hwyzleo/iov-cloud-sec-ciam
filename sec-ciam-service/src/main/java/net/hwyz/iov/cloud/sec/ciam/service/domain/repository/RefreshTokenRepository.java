@@ -51,6 +51,19 @@ public interface RefreshTokenRepository {
     List<RefreshToken> findBySessionId(String sessionId);
 
     /**
+     * 判断该会话是否曾为指定车辆签发过令牌（SEC-CIAM-DSN-CR-007 D007-02 的 VIN 校验）。
+     * <p>
+     * 车机会话建立时 refresh 与 {@code vehicle_id} 快照同事务写入（CR-006），旋转只改变状态不改车辆，
+     * 故按 {@code session_id + vehicle_id + row_valid=1} 的存在性即可判定会话目标车辆，
+     * 不因令牌已轮换/撤销/过期而失效。
+     *
+     * @param sessionId 会话业务唯一标识
+     * @param vehicleId 车辆 VIN
+     * @return 存在匹配的令牌行则为 true
+     */
+    boolean existsBySessionIdAndVehicleId(String sessionId, String vehicleId);
+
+    /**
      * 撤销该设备会话下所有活跃令牌（SEC-CIAM-DSN-CR-006 D006-05 撤销联动）。
      *
      * @param deviceSessionId 设备会话业务唯一标识

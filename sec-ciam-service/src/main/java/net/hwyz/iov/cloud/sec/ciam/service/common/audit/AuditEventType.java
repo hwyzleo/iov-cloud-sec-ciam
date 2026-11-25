@@ -74,6 +74,10 @@ public enum AuditEventType {
     BINDING_LOGIN_REFRESHED("BINDING_LOGIN", "车机会话续期成功"),
     BINDING_LOGIN_REJECTED("BINDING_LOGIN", "绑定票据换令牌失败"),
 
+    // ---- 绑定关系解除后的凭证撤销（SEC-CIAM-DSN-CR-007 D007-07）----
+    BINDING_RELATION_REVOKED("BINDING_RELATION", "绑定关系解除撤销"),
+    BINDING_RELATION_REVOKE_FAILED("BINDING_RELATION", "绑定关系解除撤销失败"),
+
     // ---- 车主认证 ----
     OWNER_CERT_CALLBACK("OWNER_CERT", "车主认证回调"),
     OWNER_CERT_QUERY("OWNER_CERT", "车主认证查询"),
