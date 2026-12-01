@@ -83,6 +83,53 @@ class DeviceQueryAppServiceTest {
         }
     }
 
+    // ---- 最近活跃只读字段（SEC-CIAM-DSN-CR-009 D009-04）----
+
+    @Nested
+    class LastSeenTests {
+
+        @Test
+        void listExposesLastSeenAndKeepsLastLogin() {
+            Device device = stubDevice(DEVICE_ID);
+            Instant lastLogin = Instant.parse("2026-11-30T08:00:00.456Z");
+            Instant lastSeen = Instant.parse("2026-12-01T10:15:30.123Z");
+            device.setLastLoginTime(lastLogin);
+            device.setLastSeenTime(lastSeen);
+            when(deviceRepository.search(any(DeviceSearchCriteria.class))).thenReturn(List.of(device));
+
+            List<DeviceQueryAppService.DeviceSearchResult> result =
+                    service.queryDeviceList(DeviceQuery.builder().build());
+
+            assertEquals(lastLogin, result.get(0).lastLoginTime().toInstant());
+            assertEquals(lastSeen, result.get(0).lastSeenTime().toInstant());
+            // 毫秒精度不得丢失或伪造
+            assertEquals(123, result.get(0).lastSeenTime().toInstant().getNano() / 1_000_000);
+        }
+
+        @Test
+        void historicalNullLastSeenStaysNull() {
+            Device device = stubDevice(DEVICE_ID);
+            device.setLastSeenTime(null);
+            when(deviceRepository.search(any(DeviceSearchCriteria.class))).thenReturn(List.of(device));
+
+            List<DeviceQueryAppService.DeviceSearchResult> result =
+                    service.queryDeviceList(DeviceQuery.builder().build());
+
+            assertNull(result.get(0).lastSeenTime());
+            assertNotNull(result.get(0).lastLoginTime());
+        }
+
+        @Test
+        void deviceDetailCarriesLastSeenForMptVo() {
+            Device device = stubDevice(DEVICE_ID);
+            Instant lastSeen = Instant.parse("2026-12-01T10:15:30.123Z");
+            device.setLastSeenTime(lastSeen);
+            when(deviceRepository.findByDeviceId(DEVICE_ID)).thenReturn(Optional.of(device));
+
+            assertEquals(lastSeen, service.queryDevice(DEVICE_ID).getLastSeenTime());
+        }
+    }
+
     // ---- queryDeviceList ----
 
     @Nested

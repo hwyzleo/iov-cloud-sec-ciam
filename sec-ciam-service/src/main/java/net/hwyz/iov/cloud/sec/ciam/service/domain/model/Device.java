@@ -25,6 +25,8 @@ public class Device {
     private Integer deviceStatus;
     private Instant firstLoginTime;
     private Instant lastLoginTime;
+    /** 最近活跃时间（登录/手机刷新/推送上报成功，SEC-CIAM-DSN-CR-009） */
+    private Instant lastSeenTime;
     private String description;
     private Instant createTime;
 }

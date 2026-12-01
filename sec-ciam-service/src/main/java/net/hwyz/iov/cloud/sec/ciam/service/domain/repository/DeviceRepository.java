@@ -34,6 +34,51 @@ public interface DeviceRepository {
     /** 根据业务 ID 更新 */
     int updateByDeviceId(Device device);
 
+    // ---- 设备最近活跃与当前归属（SEC-CIAM-DSN-CR-009 D009-02/D009-05/D009-06）----
+    // 活跃时间与归属均按 deviceId 定向写入，不使用包含全部列的旧对象快照覆盖 CR-008 推送列。
+
+    /**
+     * 根据业务 ID 加行锁读取设备（登录归属决策用，必须在事务内调用）。
+     *
+     * @param deviceId 设备业务唯一标识
+     * @return 加锁后的设备（不存在或逻辑无效时为空）
+     */
+    Optional<Device> findByDeviceIdForUpdate(String deviceId);
+
+    /**
+     * 已存在设备同归属登录：定向更新 {@code last_login_time} 与单调推进的 {@code last_seen_time}。
+     *
+     * @param deviceId   设备业务唯一标识
+     * @param eventTime  本次登录事件时刻
+     * @param appVersion 应用版本（可空，空则保留原值）
+     * @param language   语言（可空，空则保留原值）
+     * @return 受影响行数（0 表示设备不存在或逻辑无效）
+     */
+    int recordLoginFact(String deviceId, Instant eventTime, String appVersion, String language);
+
+    /**
+     * 跨账号当前归属转移：定向更新 {@code user_id} 与登录/活跃事实。
+     *
+     * @param deviceId       设备业务唯一标识
+     * @param expectedUserId 转移前归属（并发守卫）
+     * @param newUserId      当前登录账号
+     * @param eventTime      本次登录事件时刻
+     * @param appVersion     应用版本（可空）
+     * @param language       语言（可空）
+     * @return 受影响行数（1 表示转移成功；0 表示设备不存在或归属已被并发修改）
+     */
+    int transferOwnershipAndRecordLogin(String deviceId, String expectedUserId, String newUserId,
+                                        Instant eventTime, String appVersion, String language);
+
+    /**
+     * 定向推进设备最近活跃时间（单调：仅当为空或早于事件时刻时写入）。
+     *
+     * @param deviceId  设备业务唯一标识
+     * @param eventTime 事件时刻
+     * @return 受影响行数（0 为设备未命中或已有更新时刻，后者按幂等处理）
+     */
+    int touchLastSeenTime(String deviceId, Instant eventTime);
+
     // ---- 设备推送端点（SEC-CIAM-DSN-CR-008 D008-02）----
     // 推送字段一律通过以下专用方法读写：既有 updateByDeviceId / recordDevice 不承载这些字段，
     // 避免登录更新把 APP 刚上报的 token 覆盖为 null。

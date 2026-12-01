@@ -116,6 +116,25 @@ public class SessionRepositoryImpl implements SessionRepository {
     }
 
     @Override
+    public int touchLastActiveTimeIfLater(String sessionId, java.time.Instant eventTime) {
+        return mapper.touchLastActiveIfLater(sessionId, eventTime);
+    }
+
+    @Override
+    public List<Session> findActiveByUserDeviceAndClientType(String userId, String deviceId,
+                                                            String clientType, int status) {
+        // D009-06：固定条件（旧 userId + deviceId + MOBILE + ACTIVE + row_valid），候选无锁读
+        return mapper.selectList(new LambdaQueryWrapper<SessionPo>()
+                .eq(SessionPo::getUserId, userId)
+                .eq(SessionPo::getDeviceId, deviceId)
+                .eq(SessionPo::getClientType, clientType)
+                .eq(SessionPo::getSessionStatus, status)
+                .eq(SessionPo::getRowValid, 1)
+                .orderByAsc(SessionPo::getId))
+                .stream().map(converter::toDomain).collect(Collectors.toList());
+    }
+
+    @Override
     public int updateBySessionId(Session entity) {
         return mapper.update(converter.toPo(entity),
                 new LambdaUpdateWrapper<SessionPo>()

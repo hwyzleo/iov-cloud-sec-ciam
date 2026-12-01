@@ -24,6 +24,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserRepository;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.*;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.config.CiamAuthenticationProperties;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -443,6 +444,146 @@ class AuthenticationAppServiceTest {
 
             verify(sessionDomainService).logout("session-001", "user-001");
             verify(auditLogger).log(any());
+        }
+    }
+
+    @Nested
+    class OwnershipAndActivityTests {
+
+        private Session mobileSession() {
+            return Session.builder()
+                    .sessionId("session-001")
+                    .userId("user-002")
+                    .clientId(CLIENT_ID)
+                    .clientType("MOBILE")
+                    .deviceId(DEVICE_ID)
+                    .scope("openid profile phone")
+                    .sessionStatus(SessionStatus.ACTIVE.getCode())
+                    .expireTime(Instant.now().plusSeconds(2592000))
+                    .build();
+        }
+
+        private void stubExistingUserLogin(String userId) {
+            stubClient();
+            when(identityDomainService.findByTypeAndValue(IdentityType.MOBILE, MOBILE))
+                    .thenReturn(Optional.of(UserIdentity.builder()
+                            .userId(userId)
+                            .identityStatus(IdentityStatus.BOUND.getCode())
+                            .build()));
+            when(userRepository.findByUserId(userId))
+                    .thenReturn(Optional.of(User.builder()
+                            .userId(userId).userStatus(UserStatus.ACTIVE.getCode()).build()));
+            Session session = mobileSession();
+            session.setUserId(userId);
+            when(sessionDomainService.openSession(anyString(), anyString(), anyString(), anyString(), anyString(), any()))
+                    .thenReturn(session);
+            when(refreshTokenDomainService.issueRefreshToken(anyString(), anyString(), anyString(), any(Instant.class)))
+                    .thenReturn("refresh-token");
+            when(jwtTokenService.generateAccessToken(any(AccessTokenContext.class))).thenReturn("access-token");
+        }
+
+        @Test
+        @DisplayName("换账号登录：先转移归属、再收敛旧账号手机凭证、最后建新会话")
+        void ownershipTransfer_revokesFormerOwnerSessionsBeforeNewSession() {
+            stubExistingUserLogin("user-002");
+            when(deviceDomainService.recordDevice(eq("user-002"), eq(DEVICE_ID), any()))
+                    .thenReturn(new DeviceRecordResult(DEVICE_ID, true, "user-009"));
+
+            service.loginByMobileCode(cmd());
+
+            var order = inOrder(deviceDomainService, sessionDomainService);
+            order.verify(deviceDomainService).recordDevice(eq("user-002"), eq(DEVICE_ID), any());
+            order.verify(sessionDomainService).revokeMobileSessionsOfFormerOwner("user-009", DEVICE_ID);
+            order.verify(sessionDomainService).openSession(eq("user-002"), eq(CLIENT_ID), eq("MOBILE"),
+                    eq(DEVICE_ID), anyString(), any(Instant.class));
+        }
+
+        @Test
+        @DisplayName("同账号登录/新设备：不触发任何旧凭证清理")
+        void sameOwner_doesNotRevokeAnything() {
+            stubExistingUserLogin("user-002");
+            when(deviceDomainService.recordDevice(eq("user-002"), eq(DEVICE_ID), any()))
+                    .thenReturn(new DeviceRecordResult(DEVICE_ID, false, null));
+
+            service.loginByMobileCode(cmd());
+
+            verify(sessionDomainService, never()).revokeMobileSessionsOfFormerOwner(any(), any());
+        }
+
+        private RefreshToken stubbedRefresh(String clientType) {
+            RefreshToken token = RefreshToken.builder()
+                    .refreshTokenId("rt-001")
+                    .userId("user-001")
+                    .sessionId("session-001")
+                    .clientId(CLIENT_ID)
+                    .clientType(clientType)
+                    .tokenStatus(1)
+                    .expireTime(Instant.now().plusSeconds(86400))
+                    .build();
+            Session session = Session.builder()
+                    .sessionId("session-001")
+                    .userId("user-001")
+                    .clientId(CLIENT_ID)
+                    .clientType(clientType)
+                    .deviceId(DEVICE_ID)
+                    .scope("openid")
+                    .sessionStatus(SessionStatus.ACTIVE.getCode())
+                    .expireTime(Instant.now().plusSeconds(86400))
+                    .build();
+            stubClient();
+            when(refreshTokenDomainService.loadForRotation("raw-token", CLIENT_ID)).thenReturn(token);
+            when(sessionDomainService.requireActiveSession("session-001")).thenReturn(session);
+            when(userRepository.findByUserId("user-001"))
+                    .thenReturn(Optional.of(User.builder()
+                            .userId("user-001").userStatus(UserStatus.ACTIVE.getCode()).build()));
+            when(refreshTokenDomainService.rotate(token, session))
+                    .thenReturn(new RefreshTokenRotationResult("new-refresh-token", "user-001",
+                            "session-001", CLIENT_ID, clientType, DEVICE_ID,
+                            "openid", token.getExpireTime()));
+            when(jwtTokenService.generateAccessToken(any(AccessTokenContext.class)))
+                    .thenReturn("new-access-token");
+            return token;
+        }
+
+        @Test
+        @DisplayName("手机 refresh 成功：同事务、同一事件时刻推进 session.lastActive 与 device.lastSeen")
+        void refreshSuccess_advancesSessionAndDeviceActivity() {
+            RefreshToken token = stubbedRefresh("MOBILE");
+
+            service.refreshToken("raw-token", CLIENT_ID);
+
+            ArgumentCaptor<Instant> captor = ArgumentCaptor.forClass(Instant.class);
+            verify(sessionDomainService).touchLastActiveTime(eq("session-001"), captor.capture());
+            Instant eventTime = captor.getValue();
+            assertNotNull(eventTime);
+            verify(deviceDomainService).touchLastSeenTime(DEVICE_ID, eventTime);
+            // 活跃时间推进不延长绝对到期边界
+            assertTrue(token.getExpireTime().isAfter(eventTime));
+        }
+
+        @Test
+        @DisplayName("非手机刷新（IVI）：不写入手机设备活跃时间")
+        void refreshNonMobile_doesNotTouchDeviceActivity() {
+            stubbedRefresh("IVI");
+
+            service.refreshToken("raw-token", CLIENT_ID);
+
+            verify(sessionDomainService, never()).touchLastActiveTime(any(), any());
+            verify(deviceDomainService, never()).touchLastSeenTime(any(), any());
+        }
+
+        @Test
+        @DisplayName("refresh 失败/重放：不推进任何活跃时间")
+        void refreshFailure_doesNotTouchActivity() {
+            stubClient();
+            when(refreshTokenDomainService.loadForRotation("raw-token", CLIENT_ID))
+                    .thenThrow(new RefreshTokenReplayException("令牌已被使用，疑似重放攻击"));
+
+            assertThrows(BusinessException.class, () -> service.refreshToken("raw-token", CLIENT_ID));
+
+            verify(sessionDomainService, never()).touchLastActiveTime(any(), any());
+            verify(deviceDomainService, never()).touchLastSeenTime(any(), any());
+            verify(refreshTokenDomainService, never()).rotate(any(), any());
         }
     }
 

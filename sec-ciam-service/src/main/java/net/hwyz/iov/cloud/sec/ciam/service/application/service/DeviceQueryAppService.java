@@ -58,6 +58,7 @@ public class DeviceQueryAppService {
                 device.getLanguage(),
                 DateTimeUtil.instantToOffsetDateTime(device.getFirstLoginTime()),
                 DateTimeUtil.instantToOffsetDateTime(device.getLastLoginTime()),
+                DateTimeUtil.instantToOffsetDateTime(device.getLastSeenTime()),
                 DateTimeUtil.instantToOffsetDateTime(device.getCreateTime()),
                 device.getDescription()
         ));
@@ -89,6 +90,8 @@ public class DeviceQueryAppService {
             String language,
             OffsetDateTime firstLoginTime,
             OffsetDateTime lastLoginTime,
+            /** 最近活跃时间（历史 NULL 如实返回，SEC-CIAM-DSN-CR-009） */
+            OffsetDateTime lastSeenTime,
             OffsetDateTime createTime,
             String description
     ) {

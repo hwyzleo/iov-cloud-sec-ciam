@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.sec.ciam.service.application.assembler;
 
 import net.hwyz.iov.cloud.sec.ciam.service.application.dto.DeviceInfoDto;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.MptDeviceVo;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.vo.DeviceVo;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.Device;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.po.DevicePo;
@@ -40,4 +41,9 @@ public interface DeviceAssembler {
      * DTO -> VO
      */
     DeviceVo toVo(DeviceInfoDto dto);
+
+    /**
+     * DTO -> MPT VO（SEC-CIAM-DSN-CR-009：MPT 额外返回最近活跃时间）
+     */
+    MptDeviceVo toMptVo(DeviceInfoDto dto);
 }

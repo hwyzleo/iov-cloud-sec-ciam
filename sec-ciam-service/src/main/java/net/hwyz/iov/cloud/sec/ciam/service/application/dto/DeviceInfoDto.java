@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -18,4 +20,6 @@ public class DeviceInfoDto {
     private String deviceOs;
     private String deviceFingerprint;
     private String language;
+    /** 最近活跃时间（只读事实，登录入参不携带，SEC-CIAM-DSN-CR-009） */
+    private Instant lastSeenTime;
 }

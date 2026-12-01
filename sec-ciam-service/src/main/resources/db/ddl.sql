@@ -213,6 +213,7 @@ CREATE TABLE `ciam_device` (
   `trusted_flag`       TINYINT       NOT NULL DEFAULT 0      COMMENT '是否受信任设备：0-否，1-是',
   `first_login_time`   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '首次登录时间',
   `last_login_time`    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最后登录时间',
+  `last_seen_time`     DATETIME(3)   DEFAULT NULL            COMMENT '最近活跃时间：最近一次登录/刷新/推送上报成功时刻（UTC，V15，SEC-CIAM-DSN-CR-009）',
   `device_status`      TINYINT       NOT NULL DEFAULT 1      COMMENT '设备状态：1-正常，0-失效',
   `push_token`         VARCHAR(256)  DEFAULT NULL            COMMENT '推送 token（AES-256-GCM 密文 Base64，V14，SEC-CIAM-DSN-CR-008）',
   `push_channel`       VARCHAR(32)   DEFAULT NULL            COMMENT '推送通道：JPUSH/APNS/FCM/HMS/XIAOMI/OPPO/VIVO/HONOR（V14）',

@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.sec.ciam.service.domain.service;
 
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.ClientType;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.DeviceStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.SessionStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.Device;
@@ -56,6 +57,78 @@ class SessionDomainServiceTest {
         device.setUserId(userId);
         device.setDeviceStatus(status.getCode());
         return device;
+    }
+
+    // ---- 换账号归属转移后的旧手机会话收敛（SEC-CIAM-DSN-CR-009 D009-06）----
+
+    @Nested
+    class RevokeFormerOwnerTests {
+
+        private static final String FORMER_USER = "user-a";
+
+        @Test
+        void revokesOnlyFormerOwnerMobileSessionsOnThatDevice() {
+            Session first = stubSession("session-a1", FORMER_USER, SessionStatus.ACTIVE);
+            Session second = stubSession("session-a2", FORMER_USER, SessionStatus.ACTIVE);
+            when(sessionRepository.findActiveByUserDeviceAndClientType(
+                    FORMER_USER, DEVICE_ID, ClientType.MOBILE.getCode(), SessionStatus.ACTIVE.getCode()))
+                    .thenReturn(List.of(first, second));
+            when(sessionRepository.findBySessionIdsForUpdate(List.of("session-a1", "session-a2")))
+                    .thenReturn(List.of(first, second));
+
+            int revoked = service.revokeMobileSessionsOfFormerOwner(FORMER_USER, DEVICE_ID);
+
+            assertEquals(2, revoked);
+            assertEquals(SessionStatus.KICKED.getCode(), first.getSessionStatus());
+            assertEquals(SessionStatus.KICKED.getCode(), second.getSessionStatus());
+            assertNotNull(first.getLogoutTime());
+            verify(sessionRepository).updateBySessionId(first);
+            verify(sessionRepository).updateBySessionId(second);
+            verify(refreshTokenRepository).revokeAllBySessionId("session-a1");
+            verify(refreshTokenRepository).revokeAllBySessionId("session-a2");
+            // 不得按设备无差别清理（其它账号/IVI 不在查询条件内）
+            verify(sessionRepository, never()).findByDeviceIdAndStatus(any(), anyInt());
+        }
+
+        @Test
+        void skipsSessionsAlreadyRevokedWhileWaitingForLock() {
+            Session alreadyKicked = stubSession("session-a1", FORMER_USER, SessionStatus.KICKED);
+            when(sessionRepository.findActiveByUserDeviceAndClientType(anyString(), anyString(), anyString(), anyInt()))
+                    .thenReturn(List.of(stubSession("session-a1", FORMER_USER, SessionStatus.ACTIVE)));
+            when(sessionRepository.findBySessionIdsForUpdate(List.of("session-a1")))
+                    .thenReturn(List.of(alreadyKicked));
+
+            int revoked = service.revokeMobileSessionsOfFormerOwner(FORMER_USER, DEVICE_ID);
+
+            assertEquals(0, revoked);
+            verify(sessionRepository, never()).updateBySessionId(any());
+            verify(refreshTokenRepository, never()).revokeAllBySessionId(anyString());
+        }
+
+        @Test
+        void noActiveSessions_isNoop() {
+            when(sessionRepository.findActiveByUserDeviceAndClientType(anyString(), anyString(), anyString(), anyInt()))
+                    .thenReturn(Collections.emptyList());
+
+            assertEquals(0, service.revokeMobileSessionsOfFormerOwner(FORMER_USER, DEVICE_ID));
+            verify(sessionRepository, never()).findBySessionIdsForUpdate(any());
+        }
+
+        @Test
+        void blankInputs_doNotTouchRepository() {
+            assertEquals(0, service.revokeMobileSessionsOfFormerOwner(null, DEVICE_ID));
+            assertEquals(0, service.revokeMobileSessionsOfFormerOwner(FORMER_USER, " "));
+            verifyNoInteractions(sessionRepository);
+        }
+
+        @Test
+        void touchLastActiveTime_delegatesAndTreatsMissAsIdempotent() {
+            when(sessionRepository.touchLastActiveTimeIfLater(eq(SESSION_ID), any(java.time.Instant.class)))
+                    .thenReturn(0);
+
+            assertDoesNotThrow(() -> service.touchLastActiveTime(SESSION_ID, java.time.Instant.now()));
+            verify(sessionRepository).touchLastActiveTimeIfLater(eq(SESSION_ID), any(java.time.Instant.class));
+        }
     }
 
     // ---- logout ----

@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
 import net.hwyz.iov.cloud.framework.common.util.DateTimeUtil;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.ClientType;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.DeviceStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.SessionStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.Device;
@@ -131,6 +132,86 @@ public class SessionDomainService {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    /**
+     * 定向推进会话最近活跃时间（SEC-CIAM-DSN-CR-009 D009-02）。
+     * <p>
+     * 仅手机 Refresh Token 成功轮换分支调用；只写 {@code last_active_time}，
+     * 不延长 {@code expire_time} 或 Token TTL，不改变会话状态。
+     *
+     * @param sessionId 会话业务唯一标识
+     * @param eventTime 事件时刻（与同一事件的设备活跃时间使用同一值）
+     */
+    public void touchLastActiveTime(String sessionId, Instant eventTime) {
+        if (isBlank(sessionId) || eventTime == null) {
+            return;
+        }
+        int affected = sessionRepository.touchLastActiveTimeIfLater(sessionId, eventTime);
+        if (affected == 0) {
+            log.debug("会话最近活跃时间未推进（幂等或会话非活跃）：sessionId={}", sessionId);
+        }
+    }
+
+    /**
+     * 换账号归属转移后收敛旧账号在该设备上的手机凭证（SEC-CIAM-DSN-CR-009 D009-06）。
+     * <p>
+     * 范围固定为 {@code 旧 userId + deviceId + clientType=MOBILE + ACTIVE + row_valid=1}：
+     * 逐会话置 KICKED 并写 {@code logout_time}、撤销其 Refresh Token；
+     * 不影响旧账号其它设备、其他账号会话、IVI 设备身份会话与 IVI 用户会话。
+     * <p>
+     * 并发：先无锁筛选候选，再按主键序加行锁并复核状态（等待锁期间可能已被其它事务撤销），
+     * 避免范围锁与状态更新产生死锁；任何失败由外层登录事务整体回滚。
+     *
+     * @param formerUserId 转移前归属账号
+     * @param deviceId     设备业务唯一标识
+     * @return 本次实际下线的会话数
+     */
+    public int revokeMobileSessionsOfFormerOwner(String formerUserId, String deviceId) {
+        if (isBlank(formerUserId) || isBlank(deviceId)) {
+            return 0;
+        }
+
+        List<Session> candidates = sessionRepository.findActiveByUserDeviceAndClientType(
+                formerUserId, deviceId, ClientType.MOBILE.getCode(), SessionStatus.ACTIVE.getCode());
+        if (candidates.isEmpty()) {
+            log.info("归属转移无需收敛旧手机会话：maskedDeviceId={} formerUserIdHash={}",
+                    maskDeviceId(deviceId), Integer.toHexString(formerUserId.hashCode()));
+            return 0;
+        }
+
+        List<String> sessionIds = candidates.stream().map(Session::getSessionId).toList();
+        Instant now = DateTimeUtil.getNowInstant();
+        int revoked = 0;
+        for (Session session : sessionRepository.findBySessionIdsForUpdate(sessionIds)) {
+            if (session.getSessionStatus() == null
+                    || session.getSessionStatus() != SessionStatus.ACTIVE.getCode()) {
+                // 等待行锁期间已被其它事务收敛，幂等跳过
+                continue;
+            }
+            session.setSessionStatus(SessionStatus.KICKED.getCode());
+            session.setLogoutTime(now);
+            session.setModifyTime(now);
+            sessionRepository.updateBySessionId(session);
+            refreshTokenRepository.revokeAllBySessionId(session.getSessionId());
+            revoked++;
+        }
+
+        log.info("归属转移旧手机会话已收敛：maskedDeviceId={} formerUserIdHash={} candidates={} revoked={}",
+                maskDeviceId(deviceId), Integer.toHexString(formerUserId.hashCode()),
+                candidates.size(), revoked);
+        return revoked;
+    }
+
+    private static String maskDeviceId(String deviceId) {
+        if (isBlank(deviceId)) {
+            return "-";
+        }
+        String trimmed = deviceId.trim();
+        if (trimmed.length() <= 6) {
+            return "***";
+        }
+        return trimmed.substring(0, 3) + "***" + trimmed.substring(trimmed.length() - 3);
     }
 
     /**

@@ -6,6 +6,7 @@ import net.hwyz.iov.cloud.framework.common.bean.PageResult;
 import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.MptDevicePushStatusVo;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.MptDeviceVo;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.vo.DeviceVo;
 import net.hwyz.iov.cloud.sec.ciam.service.application.assembler.DeviceAssembler;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.DevicePushAppService;
@@ -59,14 +60,14 @@ public class MptDeviceController extends BaseController {
     }
 
     @GetMapping("/devices/detail")
-    public ApiResponse<DeviceVo> getDeviceDetail(@RequestParam String deviceId) {
-        return ApiResponse.ok(deviceMapper.toVo(deviceQueryAppService.queryDevice(deviceId)));
+    public ApiResponse<MptDeviceVo> getDeviceDetail(@RequestParam String deviceId) {
+        return ApiResponse.ok(deviceMapper.toMptVo(deviceQueryAppService.queryDevice(deviceId)));
     }
 
     @GetMapping("/devices/user")
-    public ApiResponse<List<DeviceVo>> getUserDevices(@RequestParam String userId) {
-        List<DeviceVo> voList = deviceQueryAppService.queryUserDevices(userId).stream()
-                .map(deviceMapper::toVo)
+    public ApiResponse<List<MptDeviceVo>> getUserDevices(@RequestParam String userId) {
+        List<MptDeviceVo> voList = deviceQueryAppService.queryUserDevices(userId).stream()
+                .map(deviceMapper::toMptVo)
                 .collect(Collectors.toList());
         return ApiResponse.ok(voList);
     }

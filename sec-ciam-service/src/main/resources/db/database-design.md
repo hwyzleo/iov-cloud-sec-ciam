@@ -466,24 +466,31 @@
 | 10 | `trusted_flag` | `TINYINT` | NO | `0` | 是否受信任设备 |
 | 11 | `first_login_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 首次登录时间 |
 | 12 | `last_login_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 最后登录时间 |
-| 13 | `device_status` | `TINYINT` | NO | `1` | 设备状态 |
-| 14 | `push_token` | `VARCHAR(256)` | YES | `NULL` | 推送 token（AES-256-GCM 密文 Base64，SEC-CIAM-DSN-CR-008 V14） |
-| 15 | `push_channel` | `VARCHAR(32)` | YES | `NULL` | 推送通道：JPUSH/APNS/FCM/HMS/XIAOMI/OPPO/VIVO/HONOR |
-| 16 | `push_app_id` | `VARCHAR(64)` | YES | `NULL` | 推送应用标识（与认证客户端一致） |
-| 17 | `push_updated_time` | `DATETIME(3)` | YES | `NULL` | 最后推送端点上报时间（UTC） |
-| 18 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
-| 19 | `create_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 创建时间 |
-| 20 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
-| 21 | `modify_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 修改时间 |
-| 22 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
-| 23 | `row_version` | `INT` | YES | `1` | 记录版本 |
-| 24 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
+| 13 | `last_seen_time` | `DATETIME(3)` | YES | `NULL` | 最近活跃时间：最近一次登录/刷新/推送上报成功时刻（UTC，SEC-CIAM-DSN-CR-009 V15） |
+| 14 | `device_status` | `TINYINT` | NO | `1` | 设备状态 |
+| 15 | `push_token` | `VARCHAR(256)` | YES | `NULL` | 推送 token（AES-256-GCM 密文 Base64，SEC-CIAM-DSN-CR-008 V14） |
+| 16 | `push_channel` | `VARCHAR(32)` | YES | `NULL` | 推送通道：JPUSH/APNS/FCM/HMS/XIAOMI/OPPO/VIVO/HONOR |
+| 17 | `push_app_id` | `VARCHAR(64)` | YES | `NULL` | 推送应用标识（与认证客户端一致） |
+| 18 | `push_updated_time` | `DATETIME(3)` | YES | `NULL` | 最后推送端点上报时间（UTC） |
+| 19 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
+| 20 | `create_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 创建时间 |
+| 21 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
+| 22 | `modify_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 修改时间 |
+| 23 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
+| 24 | `row_version` | `INT` | YES | `1` | 记录版本 |
+| 25 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
 
 推送端点字段（V14，SEC-CIAM-DSN-CR-008）：
 
 - 每设备仅保存一个主通道与一个 token；`push_token` 为 AES-256-GCM 密文 Base64（12 字节随机 IV + ciphertext + tag），明文 token 上限 128 字节，密文上限 256 字符，超长拒绝不截断。
 - `push_updated_time` 为 `DATETIME(3)` 存 UTC 墙钟（遵循 CR-002 时间约束）；APP 上报、主动清除时更新；UMR 失效回写保留该值；账号注销/删除清空四列（含该列）。
 - 推送字段只允许通过专用定向 SQL/仓储方法更新，登录 `recordDevice` 与设备其它更新不得覆盖；不新增 userId 唯一约束、不新增 token 索引。
+
+最近活跃字段（V15，SEC-CIAM-DSN-CR-009）：
+
+- `last_seen_time` 表示最近一次“持有效凭证交互”的设备事实，仅由三个低频事件定向写入：登录成功、手机 Refresh Token 轮换成功、APP 推送端点上报/主动清除成功；普通业务请求与 SGW 本地验签不写该列。
+- `last_login_time` 仅表示登录，仍只由登录路径推进（refresh/推送不改变）；`first_login_time` 不变。
+- 写入采用单调保护（仅当事件时刻晚于当前值或当前值为 NULL 时生效），乱序/并发旧事件不得令其回退；不新增索引，不自动回填历史行（历史 NULL 如实保留）。
 
 标志位 `trusted_flag`：0-否，1-是
 

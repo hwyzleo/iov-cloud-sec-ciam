@@ -76,6 +76,27 @@ public interface SessionRepository {
     /** 插入会话记录 */
     int insert(Session entity);
 
+    /**
+     * 定向推进会话最近活跃时间（单调，SEC-CIAM-DSN-CR-009 D009-02）。
+     *
+     * @param sessionId 会话业务唯一标识
+     * @param eventTime 事件时刻
+     * @return 受影响行数（0 为会话未命中/非活跃或已有更新时刻，后者按幂等处理）
+     */
+    int touchLastActiveTimeIfLater(String sessionId, java.time.Instant eventTime);
+
+    /**
+     * 查询指定账号在该设备上的活跃会话（SEC-CIAM-DSN-CR-009 D009-06 换账号旧凭证收敛，无锁读）。
+     *
+     * @param userId     用户业务唯一标识
+     * @param deviceId   设备业务唯一标识
+     * @param clientType 客户端类型（手机为 MOBILE）
+     * @param status     会话状态（传 ACTIVE）
+     * @return 按主键升序的候选会话
+     */
+    List<Session> findActiveByUserDeviceAndClientType(String userId, String deviceId,
+                                                      String clientType, int status);
+
     /** 根据业务 ID 更新 */
     int updateBySessionId(Session entity);
 

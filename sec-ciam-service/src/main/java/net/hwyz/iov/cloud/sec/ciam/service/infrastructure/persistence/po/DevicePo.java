@@ -54,6 +54,10 @@ public class DevicePo {
     @TableField("last_login_time")
     private Instant lastLoginTime;
 
+    /** 最近活跃时间（UTC，SEC-CIAM-DSN-CR-009 V15） */
+    @TableField("last_seen_time")
+    private Instant lastSeenTime;
+
     @TableField("device_status")
     private Integer deviceStatus;
 

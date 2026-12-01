@@ -185,7 +185,9 @@ public class AuthenticationAppService {
             newUser = true;
         }
 
-        deviceDomainService.recordDevice(userId, deviceId, deviceInfo);
+        // 设备事实：登录成功后写 lastLogin/lastSeen；跨账号时把当前归属转移给本次登录账号（D009-05/06）
+        DeviceRecordResult deviceRecord = deviceDomainService.recordDevice(userId, deviceId, deviceInfo);
+        revokeFormerOwnerMobileCredentials(deviceRecord, deviceId);
 
         // 会话是手机登录上下文事实源：scope/expireTime 在登录时冻结
         Instant sessionExpireTime = DateTimeUtil.getNowInstant().plusSeconds(refreshTokenTtl);
@@ -478,7 +480,8 @@ public class AuthenticationAppService {
             if (identityOpt.isPresent()
                     && identityOpt.get().getIdentityStatus().equals(net.hwyz.iov.cloud.sec.ciam.service.domain.enums.IdentityStatus.BOUND.getCode())) {
                 String userId = identityOpt.get().getUserId();
-                deviceDomainService.recordDevice(userId, clientId, deviceInfo);
+                DeviceRecordResult record = deviceDomainService.recordDevice(userId, clientId, deviceInfo);
+                revokeFormerOwnerMobileCredentials(record, clientId);
                 return handleExistingUserLogin(identityOpt.get(), clientId, deviceInfo.getClientId());
             } else {
                 return handleNewLocalMobileUserRegistration(mobile, clientId, deviceInfo);
@@ -574,7 +577,8 @@ public class AuthenticationAppService {
 
         userDomainService.activate(userId);
 
-        deviceDomainService.recordDevice(userId, clientId, deviceInfo);
+        DeviceRecordResult record = deviceDomainService.recordDevice(userId, clientId, deviceInfo);
+        revokeFormerOwnerMobileCredentials(record, clientId);
 
         logAudit(userId, clientId, AuditEventType.REGISTER_SUCCESS, true);
 
@@ -583,6 +587,25 @@ public class AuthenticationAppService {
                 .newUser(true)
                 .sessionId(null)
                 .build();
+    }
+
+    /**
+     * 换账号归属转移后收敛旧账号在该设备上的手机凭证（SEC-CIAM-DSN-CR-009 D009-06）。
+     * <p>
+     * 仅当领域层确认发生跨账号转移时执行；同账号登录与新设备注册不触发任何清理。
+     * 清理与会话/令牌写入同处一个登录事务（手机码登录路径由 TransactionTemplate 保证），
+     * 失败整体回滚，不返回“归属已变但旧凭证仍可用”的部分成功。
+     *
+     * @param record   设备记录结果（可空）
+     * @param deviceId 设备标识
+     */
+    private void revokeFormerOwnerMobileCredentials(DeviceRecordResult record, String deviceId) {
+        if (record == null || !record.ownershipChanged() || record.formerUserId() == null) {
+            return;
+        }
+        int revoked = sessionDomainService.revokeMobileSessionsOfFormerOwner(
+                record.formerUserId(), deviceId);
+        log.info("换账号归属转移完成：deviceId={}, revokedSessions={}", deviceId, revoked);
     }
 
     /**
@@ -695,7 +718,15 @@ public class AuthenticationAppService {
         requireLoginEligibleUser(session.getUserId());
 
         // 6. 单成功者轮换（CAS）+ 子令牌继承绝对到期边界
+        Instant eventTime = DateTimeUtil.getNowInstant();
         RefreshTokenRotationResult rotationResult = refreshTokenDomainService.rotate(current, session);
+
+        // 6.1 成功轮换后同事务推进会话与设备“最近活跃”（SEC-CIAM-DSN-CR-009 D009-02）
+        //     仅手机路径；不改变 expire_time/TTL/JWT NumericDate，失败整体回滚
+        if (ClientType.MOBILE.getCode().equals(rotationResult.getClientType())) {
+            sessionDomainService.touchLastActiveTime(rotationResult.getSessionId(), eventTime);
+            deviceDomainService.touchLastSeenTime(rotationResult.getDeviceId(), eventTime);
+        }
 
         // 7. 从会话上下文恢复签发 Access Token
         String accessToken = jwtTokenService.generateAccessToken(AccessTokenContext.builder()

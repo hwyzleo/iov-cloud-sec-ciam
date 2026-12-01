@@ -97,6 +97,34 @@ public class DeviceRepositoryImpl implements DeviceRepository {
                         .eq(DevicePo::getDeviceId, entity.getDeviceId()));
     }
 
+    // ---- 设备最近活跃与当前归属（SEC-CIAM-DSN-CR-009）----
+
+    @Override
+    public Optional<Device> findByDeviceIdForUpdate(String deviceId) {
+        DevicePo entity = mapper.selectOne(new LambdaQueryWrapper<DevicePo>()
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1)
+                .last("FOR UPDATE"));
+        return Optional.ofNullable(deviceMapper.toDomain(entity));
+    }
+
+    @Override
+    public int recordLoginFact(String deviceId, Instant eventTime, String appVersion, String language) {
+        return mapper.recordLoginFact(deviceId, eventTime, appVersion, language);
+    }
+
+    @Override
+    public int transferOwnershipAndRecordLogin(String deviceId, String expectedUserId, String newUserId,
+                                               Instant eventTime, String appVersion, String language) {
+        return mapper.transferOwnershipAndRecordLogin(deviceId, expectedUserId, newUserId,
+                eventTime, appVersion, language);
+    }
+
+    @Override
+    public int touchLastSeenTime(String deviceId, Instant eventTime) {
+        return mapper.touchLastSeenIfLater(deviceId, eventTime);
+    }
+
     // ---- 设备推送端点（SEC-CIAM-DSN-CR-008 D008-02）----
 
     @Override

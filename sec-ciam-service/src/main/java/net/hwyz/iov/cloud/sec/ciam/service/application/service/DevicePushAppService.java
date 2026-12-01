@@ -17,6 +17,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.DeviceRepository;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.DevicePushDomainService;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.DevicePushReportCommand;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ public class DevicePushAppService {
      * @param command 上报命令（认证上下文 + 请求体）
      * @throws BusinessException 参数非法、越权、客户端不一致或设备不存在
      */
+    @Transactional(rollbackFor = Exception.class)
     public void reportEndpoint(DevicePushReportCommand command) {
         requireMobileContext(command);
 
@@ -84,6 +86,7 @@ public class DevicePushAppService {
             if (affected == 0) {
                 throw new BusinessException(CiamErrorCode.DEVICE_NOT_FOUND, "设备不存在或已失效");
             }
+            touchLastSeen(deviceId, now);
             log.info("[device-push] 推送端点已清除 maskedDeviceId={} channel={} appId={} os={}",
                     pushDomainService.maskDeviceId(deviceId), channel.getCode(), appId, command.getOs());
             audit(AuditEventType.DEVICE_PUSH_ENDPOINT_CLEARED, command, endpoint.getClientType(),
@@ -97,6 +100,7 @@ public class DevicePushAppService {
         if (affected == 0) {
             throw new BusinessException(CiamErrorCode.DEVICE_NOT_FOUND, "设备不存在或已失效");
         }
+        touchLastSeen(deviceId, now);
         log.info("[device-push] 推送端点已更新 maskedDeviceId={} channel={} appId={} tokenSuffix={} os={}",
                 pushDomainService.maskDeviceId(deviceId), channel.getCode(), appId,
                 pushDomainService.suffixOf(plainToken), command.getOs());
@@ -248,6 +252,19 @@ public class DevicePushAppService {
     }
 
     // ---- 内部方法 ----
+
+    /**
+     * 推送上报/主动清除成功路径推进设备最近活跃（SEC-CIAM-DSN-CR-009 D009-02）。
+     * <p>
+     * 与 push 字段同事务、同事件时刻；单调写入，影响 0 行为幂等（不与其他业务“未命中”混义）。
+     * UMR 通道失效回写不调用本方法（保持 CR-008 只保留最后上报时间的语义）。
+     *
+     * @param deviceId  设备业务唯一标识
+     * @param eventTime 本次上报事件时刻
+     */
+    private void touchLastSeen(String deviceId, Instant eventTime) {
+        deviceRepository.touchLastSeenTime(deviceId, eventTime);
+    }
 
     private void requireMobileContext(DevicePushReportCommand command) {
         if (command == null || command.getUserId() == null || command.getUserId().isBlank()) {

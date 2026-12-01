@@ -462,6 +462,90 @@ class DevicePushAppServiceTest {
         }
     }
 
+    // ---- 最近活跃事实（SEC-CIAM-DSN-CR-009 D009-02）----
+
+    @Nested
+    class LastSeenTests {
+
+        @Test
+        @DisplayName("上报成功：与 push 字段同一事件时刻推进 lastSeen")
+        void reportTouchesLastSeenWithSameEventTime() {
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(endpoint(USER_ID, null)));
+            when(deviceRepository.updatePushEndpoint(anyString(), anyString(), anyString(), anyString(), any()))
+                    .thenReturn(1);
+
+            service.reportEndpoint(command(PLAIN_TOKEN));
+
+            ArgumentCaptor<Instant> pushTime = ArgumentCaptor.forClass(Instant.class);
+            ArgumentCaptor<Instant> seenTime = ArgumentCaptor.forClass(Instant.class);
+            verify(deviceRepository).updatePushEndpoint(eq(DEVICE_ID), anyString(), anyString(), anyString(),
+                    pushTime.capture());
+            verify(deviceRepository).touchLastSeenTime(eq(DEVICE_ID), seenTime.capture());
+            assertEquals(pushTime.getValue(), seenTime.getValue());
+        }
+
+        @Test
+        @DisplayName("主动清除成功：同样推进 lastSeen")
+        void clearTouchesLastSeen() {
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(endpoint(USER_ID, cipherOf(PLAIN_TOKEN))));
+            when(deviceRepository.clearPushEndpointOnReport(eq(DEVICE_ID), any())).thenReturn(1);
+
+            service.reportEndpoint(command("  "));
+
+            verify(deviceRepository).touchLastSeenTime(eq(DEVICE_ID), any(Instant.class));
+        }
+
+        @Test
+        @DisplayName("归属不符（701303/FORBIDDEN）：零写入，不推进 lastSeen")
+        void ownershipMismatch_touchesNothing() {
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(endpoint("other-user", cipherOf(PLAIN_TOKEN))));
+
+            assertEquals(CiamErrorCode.FORBIDDEN, assertThrows(BusinessException.class,
+                    () -> service.reportEndpoint(command(PLAIN_TOKEN))).getErrorCode());
+
+            verify(deviceRepository, never()).touchLastSeenTime(anyString(), any());
+            verify(deviceRepository, never()).updatePushEndpoint(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("参数/非手机端/通道非法：零写入，不推进 lastSeen")
+        void invalidRequests_touchNothing() {
+            DevicePushEndpoint carDevice = DevicePushEndpoint.builder()
+                    .deviceId(DEVICE_ID).userId(USER_ID).clientId(CLIENT_ID).clientType("IVI")
+                    .deviceStatus(1).build();
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(carDevice));
+
+            assertEquals(CiamErrorCode.FORBIDDEN, assertThrows(BusinessException.class,
+                    () -> service.reportEndpoint(command(PLAIN_TOKEN))).getErrorCode());
+
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(endpoint(USER_ID, null)));
+            DevicePushReportCommand badChannel = command(PLAIN_TOKEN);
+            badChannel.setChannel("NOT_A_CHANNEL");
+            assertEquals(CiamErrorCode.INVALID_PARAM, assertThrows(BusinessException.class,
+                    () -> service.reportEndpoint(badChannel)).getErrorCode());
+
+            verify(deviceRepository, never()).touchLastSeenTime(anyString(), any());
+        }
+
+        @Test
+        @DisplayName("UMR 通道失效回写：保持 CR-008 语义，不推进 lastSeen")
+        void umrInvalidate_doesNotTouchLastSeen() {
+            String cipher = cipherOf(PLAIN_TOKEN);
+            when(deviceRepository.findPushEndpointByDeviceId(DEVICE_ID))
+                    .thenReturn(Optional.of(endpoint(USER_ID, cipher)));
+            when(deviceRepository.clearPushEndpointIfTokenMatches(DEVICE_ID, cipher)).thenReturn(1);
+
+            service.invalidate(DEVICE_ID, PLAIN_TOKEN, "UNREGISTERED");
+
+            verify(deviceRepository, never()).touchLastSeenTime(anyString(), any());
+        }
+    }
+
     // ---- 生命周期清理 ----
 
     @Test
