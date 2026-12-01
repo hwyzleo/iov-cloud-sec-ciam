@@ -20,6 +20,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.domain.model.UserIdentity;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.*;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 账号生命周期应用服务 — 编排忘记密码、后台状态管理、注销流程。
@@ -47,6 +48,7 @@ public class AccountLifecycleAppService {
     private final UserProfileRepository profileRepository;
     private final SessionRepository sessionRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final DevicePushAppService devicePushAppService;
     private final AuditLogger auditLogger;
     private final SecurityEventLogger securityEventLogger;
 
@@ -278,10 +280,17 @@ public class AccountLifecycleAppService {
 
     /**
      * 执行注销 — 物理删除核心身份数据，仅保留脱敏审计凭证。
+     * <p>
+     * SEC-CIAM-DSN-CR-008 D008-07：推送端点清理必须与注销完成处于同一事务边界，
+     * 任一环节失败整体回滚，不得留下“已注销但仍可查询到推送目标”的中间态。
      */
+    @Transactional(rollbackFor = Exception.class)
     public void executeDeactivation(String deactivationRequestId) {
         DeactivationRequest request = findDeactivationRequest(deactivationRequestId);
         String userId = request.getUserId();
+
+        // SEC-CIAM-DSN-CR-008 D008-07：与注销完成同一事务边界清空推送端点，失败不得继续完成注销
+        devicePushAppService.clearEndpointsForUser(userId);
 
         // 失效所有会话与令牌
         sessionRepository.invalidateAllByUserId(userId);

@@ -51,7 +51,8 @@ class MobileAccountAvatarControllerTest {
                 mock(PasswordResetAppService.class),
                 mock(AccountLifecycleAppService.class),
                 mock(ConsentAppService.class),
-                mock(OwnerCertificationAppService.class));
+                mock(OwnerCertificationAppService.class),
+                mock(DevicePushAppService.class));
 
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.registerModule(new JavaTimeModule());

@@ -78,6 +78,11 @@ public enum AuditEventType {
     BINDING_RELATION_REVOKED("BINDING_RELATION", "绑定关系解除撤销"),
     BINDING_RELATION_REVOKE_FAILED("BINDING_RELATION", "绑定关系解除撤销失败"),
 
+    // ---- 设备推送端点（SEC-CIAM-DSN-CR-008 D008-08）----
+    DEVICE_PUSH_ENDPOINT_UPDATED("DEVICE_PUSH", "设备推送端点上报"),
+    DEVICE_PUSH_ENDPOINT_CLEARED("DEVICE_PUSH", "设备推送端点清除"),
+    DEVICE_PUSH_ENDPOINT_INVALIDATED("DEVICE_PUSH", "设备推送端点失效回写"),
+
     // ---- 车主认证 ----
     OWNER_CERT_CALLBACK("OWNER_CERT", "车主认证回调"),
     OWNER_CERT_QUERY("OWNER_CERT", "车主认证查询"),

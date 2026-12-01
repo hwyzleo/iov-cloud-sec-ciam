@@ -39,6 +39,7 @@ public class AdminAccountAppService {
     private final UserCredentialRepository credentialRepository;
     private final AuditLogger auditLogger;
     private final FieldEncryptor fieldEncryptor;
+    private final DevicePushAppService devicePushAppService;
 
     /**
      * 创建账号。
@@ -158,6 +159,9 @@ public class AdminAccountAppService {
         userRepository.findByUserId(userId)
                 .orElseThrow(() -> new BusinessException(CiamErrorCode.USER_NOT_FOUND));
 
+        // SEC-CIAM-DSN-CR-008 D008-07：删除账号同一事务内清空推送端点，失败不得继续完成删除
+        devicePushAppService.clearEndpointsForUser(userId);
+
         identityRepository.physicalDeleteByUserId(userId);
         profileRepository.physicalDeleteByUserId(userId);
         credentialRepository.physicalDeleteByUserId(userId);
@@ -175,6 +179,8 @@ public class AdminAccountAppService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteAccounts(List<String> userIds, String adminId) {
         for (String userId : userIds) {
+            // SEC-CIAM-DSN-CR-008 D008-07：与单账号删除同一清理能力
+            devicePushAppService.clearEndpointsForUser(userId);
             identityRepository.physicalDeleteByUserId(userId);
             profileRepository.physicalDeleteByUserId(userId);
             credentialRepository.physicalDeleteByUserId(userId);

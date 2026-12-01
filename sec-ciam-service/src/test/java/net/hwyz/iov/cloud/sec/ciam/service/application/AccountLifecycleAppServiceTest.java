@@ -1,6 +1,7 @@
 package net.hwyz.iov.cloud.sec.ciam.service.application;
 
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountLifecycleAppService;
+import net.hwyz.iov.cloud.sec.ciam.service.application.service.DevicePushAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.PasswordChangeAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.common.audit.AuditLogger;
 import net.hwyz.iov.cloud.sec.ciam.service.common.audit.SecurityEventLogger;
@@ -25,8 +26,8 @@ class AccountLifecycleAppServiceTest {
                 mock(DeactivationRequestRepository.class), mock(UserRepository.class),
                 mock(UserIdentityRepository.class), mock(UserCredentialRepository.class),
                 mock(UserProfileRepository.class), mock(SessionRepository.class),
-                mock(RefreshTokenRepository.class), mock(AuditLogger.class),
-                mock(SecurityEventLogger.class));
+                mock(RefreshTokenRepository.class), mock(DevicePushAppService.class),
+                mock(AuditLogger.class), mock(SecurityEventLogger.class));
     }
 
     @Test

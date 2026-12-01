@@ -3,16 +3,21 @@ package net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mobile;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
+import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.framework.web.context.SecurityContextHolder;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.vo.*;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.*;
 import net.hwyz.iov.cloud.sec.ciam.service.application.assembler.*;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mobile.vo.*;
+import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
+import net.hwyz.iov.cloud.sec.ciam.service.common.security.JwtAuthenticationFilter;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.IdentityType;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.service.DevicePushReportCommand;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.service.VerificationCodeType;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -33,6 +38,7 @@ public class MobileAccountController extends BaseController {
     private final AccountLifecycleAppService accountLifecycleAppService;
     private final ConsentAppService consentAppService;
     private final OwnerCertificationAppService ownerCertificationAppService;
+    private final DevicePushAppService devicePushAppService;
 
     // ---- 用户资料 ----
 
@@ -132,6 +138,44 @@ public class MobileAccountController extends BaseController {
         String userId = SecurityContextHolder.getUserId();
         sessionAppService.kickDevice(request.getDeviceId(), userId);
         return ApiResponse.ok();
+    }
+
+    // ---- 设备推送端点（SEC-CIAM-DSN-CR-008 D008-03）----
+
+    /**
+     * 上报或清除当前设备的推送端点。
+     * <p>
+     * 用户、客户端与设备身份只取认证上下文（{@link JwtAuthenticationFilter} 已校验 MOBILE 会话与声明绑定），
+     * 不信任请求体自报；{@code pushToken} 显式空白表示清除，字段缺失一律拒绝。
+     */
+    @PostMapping("/devices/push")
+    public ApiResponse<Void> reportDevicePush(@RequestBody DevicePushReportRequest request,
+                                              HttpServletRequest httpRequest) {
+        String userId = SecurityContextHolder.getUserId();
+        String clientId = requestAttribute(httpRequest, JwtAuthenticationFilter.ATTR_CLIENT_ID);
+        String clientType = requestAttribute(httpRequest, JwtAuthenticationFilter.ATTR_CLIENT_TYPE);
+        if (userId == null || clientId == null || clientType == null) {
+            throw new BusinessException(CiamErrorCode.UNAUTHORIZED, "缺少认证上下文");
+        }
+        if (request == null) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM, "请求体不能为空");
+        }
+        devicePushAppService.reportEndpoint(DevicePushReportCommand.builder()
+                .userId(userId)
+                .authenticatedClientId(clientId)
+                .authenticatedClientType(clientType)
+                .deviceId(request.getDeviceId())
+                .pushToken(request.getPushToken())
+                .channel(request.getChannel())
+                .appId(request.getAppId())
+                .os(request.getOs())
+                .build());
+        return ApiResponse.ok();
+    }
+
+    private static String requestAttribute(HttpServletRequest request, String name) {
+        Object value = request.getAttribute(name);
+        return value == null ? null : String.valueOf(value);
     }
 
     // ---- 密码变更/重置 ----

@@ -51,6 +51,14 @@ ciam:
       - iov-tsp
     # 目标会话客户端类型（车机用户会话固定 IVI）
     client-type: IVI
+  device-push:
+    # SEC-CIAM-DSN-CR-008 §13：设备推送端点（ciam_device V14 推送列）
+    # 仅受信 UMR 可调用 /api/service/device/v1/push-targets 与 /push-targets/invalidate（X-Caller-Service）
+    # 完整 token 只向获准调用方暴露；实际注册名以目标环境为准，不得假定已配置完成
+    allowed-callers:
+      - edd-umr
+    # 可推送客户端类型固定 MOBILE
+    mobile-client-type: MOBILE
 
 spring:
   cloud:

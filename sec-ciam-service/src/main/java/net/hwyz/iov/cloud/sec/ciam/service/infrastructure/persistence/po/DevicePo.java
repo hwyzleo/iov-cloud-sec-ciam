@@ -57,6 +57,22 @@ public class DevicePo {
     @TableField("device_status")
     private Integer deviceStatus;
 
+    /** 推送 token 密文（AES-256-GCM Base64，SEC-CIAM-DSN-CR-008 V14） */
+    @TableField("push_token")
+    private String pushToken;
+
+    /** 推送通道编码（SEC-CIAM-DSN-CR-008 V14） */
+    @TableField("push_channel")
+    private String pushChannel;
+
+    /** 推送应用标识（SEC-CIAM-DSN-CR-008 V14） */
+    @TableField("push_app_id")
+    private String pushAppId;
+
+    /** 最后推送端点上报时间（UTC，SEC-CIAM-DSN-CR-008 V14） */
+    @TableField("push_updated_time")
+    private Instant pushUpdatedTime;
+
     @TableField("description")
     private String description;
 

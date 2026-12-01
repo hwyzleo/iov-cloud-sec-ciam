@@ -467,13 +467,23 @@
 | 11 | `first_login_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 首次登录时间 |
 | 12 | `last_login_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 最后登录时间 |
 | 13 | `device_status` | `TINYINT` | NO | `1` | 设备状态 |
-| 14 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
-| 15 | `create_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 创建时间 |
-| 16 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
-| 17 | `modify_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 修改时间 |
-| 18 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
-| 19 | `row_version` | `INT` | YES | `1` | 记录版本 |
-| 20 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
+| 14 | `push_token` | `VARCHAR(256)` | YES | `NULL` | 推送 token（AES-256-GCM 密文 Base64，SEC-CIAM-DSN-CR-008 V14） |
+| 15 | `push_channel` | `VARCHAR(32)` | YES | `NULL` | 推送通道：JPUSH/APNS/FCM/HMS/XIAOMI/OPPO/VIVO/HONOR |
+| 16 | `push_app_id` | `VARCHAR(64)` | YES | `NULL` | 推送应用标识（与认证客户端一致） |
+| 17 | `push_updated_time` | `DATETIME(3)` | YES | `NULL` | 最后推送端点上报时间（UTC） |
+| 18 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
+| 19 | `create_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 创建时间 |
+| 20 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
+| 21 | `modify_time` | `TIMESTAMP` | NO | `CURRENT_TIMESTAMP` | 修改时间 |
+| 22 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
+| 23 | `row_version` | `INT` | YES | `1` | 记录版本 |
+| 24 | `row_valid` | `TINYINT` | YES | `1` | 记录是否有效 |
+
+推送端点字段（V14，SEC-CIAM-DSN-CR-008）：
+
+- 每设备仅保存一个主通道与一个 token；`push_token` 为 AES-256-GCM 密文 Base64（12 字节随机 IV + ciphertext + tag），明文 token 上限 128 字节，密文上限 256 字符，超长拒绝不截断。
+- `push_updated_time` 为 `DATETIME(3)` 存 UTC 墙钟（遵循 CR-002 时间约束）；APP 上报、主动清除时更新；UMR 失效回写保留该值；账号注销/删除清空四列（含该列）。
+- 推送字段只允许通过专用定向 SQL/仓储方法更新，登录 `recordDevice` 与设备其它更新不得覆盖；不新增 userId 唯一约束、不新增 token 索引。
 
 标志位 `trusted_flag`：0-否，1-是
 
@@ -1092,6 +1102,7 @@
 | `ciam_session` | `risk_level` | 0-低, 1-中, 2-高 |
 | `ciam_session` | `client_type` | app, mini_program, web, vehicle, admin |
 | `ciam_device` | `device_status` | 1-正常, 0-失效 |
+| `ciam_device` | `push_channel` | JPUSH, APNS, FCM, HMS, XIAOMI, OPPO, VIVO, HONOR（V14，SEC-CIAM-DSN-CR-008） |
 | `ciam_oauth_client` | `client_status` | 1-启用, 0-停用 |
 | `ciam_oauth_client` | `client_type` | public, confidential, internal |
 | `ciam_refresh_token` | `token_status` | 1-有效, 2-已轮换, 3-已撤销, 4-已过期 |

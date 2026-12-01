@@ -4,7 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.sec.ciam.service.application.assembler.DeviceAssembler;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.ClientType;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.DeviceStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.Device;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.model.DevicePushEndpoint;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.DeviceSearchCriteria;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.DeviceRepository;
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.mapper.CiamDeviceMapper;
@@ -12,6 +15,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.po.DeviceP
 import net.hwyz.iov.cloud.framework.web.util.PageUtil;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -91,5 +95,116 @@ public class DeviceRepositoryImpl implements DeviceRepository {
         return mapper.update(entity,
                 new LambdaUpdateWrapper<DevicePo>()
                         .eq(DevicePo::getDeviceId, entity.getDeviceId()));
+    }
+
+    // ---- 设备推送端点（SEC-CIAM-DSN-CR-008 D008-02）----
+
+    @Override
+    public Optional<DevicePushEndpoint> findPushEndpointByDeviceId(String deviceId) {
+        DevicePo entity = mapper.selectOne(new LambdaQueryWrapper<DevicePo>()
+                .select(DevicePo::getDeviceId, DevicePo::getUserId, DevicePo::getClientId,
+                        DevicePo::getClientType, DevicePo::getDeviceOs, DevicePo::getDeviceStatus,
+                        DevicePo::getPushToken, DevicePo::getPushChannel, DevicePo::getPushAppId,
+                        DevicePo::getPushUpdatedTime, DevicePo::getLastLoginTime)
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1));
+        return Optional.ofNullable(toPushEndpoint(entity));
+    }
+
+    @Override
+    public List<DevicePushEndpoint> findPushTargetsByUserId(String userId) {
+        List<DevicePo> entities = mapper.selectList(new LambdaQueryWrapper<DevicePo>()
+                .select(DevicePo::getDeviceId, DevicePo::getUserId, DevicePo::getClientId,
+                        DevicePo::getClientType, DevicePo::getDeviceOs, DevicePo::getDeviceStatus,
+                        DevicePo::getPushToken, DevicePo::getPushChannel, DevicePo::getPushAppId,
+                        DevicePo::getPushUpdatedTime, DevicePo::getLastLoginTime)
+                .eq(DevicePo::getUserId, userId)
+                .eq(DevicePo::getClientType, ClientType.MOBILE.getCode())
+                .eq(DevicePo::getDeviceStatus, DeviceStatus.ACTIVE.getCode())
+                .eq(DevicePo::getRowValid, 1)
+                .isNotNull(DevicePo::getPushToken));
+        return entities.stream()
+                .map(this::toPushEndpoint)
+                .filter(endpoint -> endpoint != null && endpoint.isPushConfigured())
+                .toList();
+    }
+
+    @Override
+    public List<DevicePushEndpoint> findPushEndpointsByUserId(String userId) {
+        List<DevicePo> entities = mapper.selectList(new LambdaQueryWrapper<DevicePo>()
+                .select(DevicePo::getDeviceId, DevicePo::getUserId, DevicePo::getClientId,
+                        DevicePo::getClientType, DevicePo::getDeviceOs, DevicePo::getDeviceStatus,
+                        DevicePo::getPushToken, DevicePo::getPushChannel, DevicePo::getPushAppId,
+                        DevicePo::getPushUpdatedTime, DevicePo::getLastLoginTime)
+                .eq(DevicePo::getUserId, userId)
+                .eq(DevicePo::getRowValid, 1));
+        return entities.stream()
+                .map(this::toPushEndpoint)
+                .filter(endpoint -> endpoint != null)
+                .toList();
+    }
+
+    @Override
+    public int updatePushEndpoint(String deviceId, String pushTokenCipher, String pushChannel,
+                                 String pushAppId, Instant pushUpdatedTime) {
+        return mapper.update(null, new LambdaUpdateWrapper<DevicePo>()
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1)
+                .set(DevicePo::getPushToken, pushTokenCipher)
+                .set(DevicePo::getPushChannel, pushChannel)
+                .set(DevicePo::getPushAppId, pushAppId)
+                .set(DevicePo::getPushUpdatedTime, pushUpdatedTime));
+    }
+
+    @Override
+    public int clearPushEndpointOnReport(String deviceId, Instant pushUpdatedTime) {
+        return mapper.update(null, new LambdaUpdateWrapper<DevicePo>()
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1)
+                .set(DevicePo::getPushToken, null)
+                .set(DevicePo::getPushChannel, null)
+                .set(DevicePo::getPushAppId, null)
+                .set(DevicePo::getPushUpdatedTime, pushUpdatedTime));
+    }
+
+    @Override
+    public int clearPushEndpointIfTokenMatches(String deviceId, String expectedPushTokenCipher) {
+        return mapper.update(null, new LambdaUpdateWrapper<DevicePo>()
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1)
+                .eq(DevicePo::getPushToken, expectedPushTokenCipher)
+                .set(DevicePo::getPushToken, null)
+                .set(DevicePo::getPushChannel, null)
+                .set(DevicePo::getPushAppId, null));
+    }
+
+    @Override
+    public int clearPushEndpointsByUserId(String userId) {
+        return mapper.update(null, new LambdaUpdateWrapper<DevicePo>()
+                .eq(DevicePo::getUserId, userId)
+                .eq(DevicePo::getRowValid, 1)
+                .set(DevicePo::getPushToken, null)
+                .set(DevicePo::getPushChannel, null)
+                .set(DevicePo::getPushAppId, null)
+                .set(DevicePo::getPushUpdatedTime, null));
+    }
+
+    private DevicePushEndpoint toPushEndpoint(DevicePo entity) {
+        if (entity == null) {
+            return null;
+        }
+        return DevicePushEndpoint.builder()
+                .deviceId(entity.getDeviceId())
+                .userId(entity.getUserId())
+                .clientId(entity.getClientId())
+                .clientType(entity.getClientType())
+                .deviceOs(entity.getDeviceOs())
+                .deviceStatus(entity.getDeviceStatus())
+                .pushTokenCipher(entity.getPushToken())
+                .pushChannel(entity.getPushChannel())
+                .pushAppId(entity.getPushAppId())
+                .pushUpdatedTime(entity.getPushUpdatedTime())
+                .lastLoginTime(entity.getLastLoginTime())
+                .build();
     }
 }

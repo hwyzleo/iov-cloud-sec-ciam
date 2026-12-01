@@ -3,9 +3,12 @@ package net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt;
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.framework.common.bean.PageResult;
+import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.MptDevicePushStatusVo;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.vo.DeviceVo;
 import net.hwyz.iov.cloud.sec.ciam.service.application.assembler.DeviceAssembler;
+import net.hwyz.iov.cloud.sec.ciam.service.application.service.DevicePushAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.DeviceQueryAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.dto.query.DeviceQuery;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,6 +30,8 @@ import java.util.stream.Collectors;
 public class MptDeviceController extends BaseController {
 
     private final DeviceQueryAppService deviceQueryAppService;
+
+    private final DevicePushAppService devicePushAppService;
 
     private final DeviceAssembler deviceMapper = DeviceAssembler.INSTANCE;
 
@@ -62,6 +67,33 @@ public class MptDeviceController extends BaseController {
     public ApiResponse<List<DeviceVo>> getUserDevices(@RequestParam String userId) {
         List<DeviceVo> voList = deviceQueryAppService.queryUserDevices(userId).stream()
                 .map(deviceMapper::toVo)
+                .collect(Collectors.toList());
+        return ApiResponse.ok(voList);
+    }
+
+    /**
+     * 查询账号全部设备的推送状态（只读，SEC-CIAM-DSN-CR-008 D008-09）。
+     * <p>
+     * 必须按 userId 限定，不提供无条件全表查询；返回该用户全部设备（含未配置 token 的设备），
+     * 与 UMR“仅返回有效目标”的语义隔离。完整 token 不解密返回，仅返回受控计算的脱敏后缀。
+     */
+    @RequiresPermissions("user:account:device:push:view")
+    @GetMapping("/devices/push-targets")
+    public ApiResponse<List<MptDevicePushStatusVo>> getDevicePushStatus(@RequestParam String userId) {
+        List<MptDevicePushStatusVo> voList = devicePushAppService.listPushStatus(userId).stream()
+                .map(view -> MptDevicePushStatusVo.builder()
+                        .deviceId(view.deviceId())
+                        .clientId(view.clientId())
+                        .clientType(view.clientType())
+                        .deviceOs(view.deviceOs())
+                        .deviceStatus(view.deviceStatus())
+                        .pushConfigured(view.pushConfigured())
+                        .pushTokenSuffix(view.pushTokenSuffix())
+                        .channel(view.channel())
+                        .appId(view.appId())
+                        .pushUpdatedTime(view.pushUpdatedTime())
+                        .lastLoginTime(view.lastLoginTime())
+                        .build())
                 .collect(Collectors.toList());
         return ApiResponse.ok(voList);
     }
