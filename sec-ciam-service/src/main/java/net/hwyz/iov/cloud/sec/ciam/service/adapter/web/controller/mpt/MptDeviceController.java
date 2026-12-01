@@ -3,6 +3,7 @@ package net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt;
 import lombok.RequiredArgsConstructor;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.framework.common.bean.PageResult;
+import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.MptDevicePushStatusVo;
@@ -18,7 +19,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
+
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -85,15 +90,38 @@ public class MptDeviceController extends BaseController {
     }
 
     /**
-     * 查询指定设备的当前账号及推送状态（只读，SEC-CIAM-DSN-CR-009 设备维度）。
+     * 按设备批量查询当前账号及推送状态（只读，SEC-CIAM-DSN-CR-009 设备维度）。
      * <p>
-     * 设备表一行仅一个当前归属账号（方案 B），当前最多返回一条；保留列表形状以便后续多账号模型演进。
-     * 完整 token 不解密返回，仅返回脱敏后缀；复用既有 MPT 推送状态权限点。
+     * 设备表一行仅一个当前归属账号（方案 B），因此每台设备最多一条；列表页按当前页 deviceId 批量取一次，
+     * 避免逐行请求。{@code deviceId} 为单设备兼容别名。完整 token 不解密返回，仅返回脱敏后缀；
+     * 复用既有 MPT 推送状态权限点，未授权调用方无法取得任何推送信息。
      */
     @RequiresPermissions("user:account:device:push:view")
     @GetMapping("/devices/push-status")
-    public ApiResponse<List<MptDevicePushStatusVo>> getDevicePushStatusByDevice(@RequestParam String deviceId) {
-        return ApiResponse.ok(toVoList(devicePushAppService.listPushStatusByDevice(deviceId)));
+    public ApiResponse<List<MptDevicePushStatusVo>> getDevicePushStatusByDevice(
+            @RequestParam(required = false) List<String> deviceIds,
+            @RequestParam(required = false) String deviceId) {
+        List<String> ids = new ArrayList<>();
+        if (deviceIds != null) {
+            for (String raw : deviceIds) {
+                if (raw != null) {
+                    ids.addAll(Arrays.asList(raw.split(",")));
+                }
+            }
+        }
+        if (deviceId != null) {
+            ids.add(deviceId);
+        }
+        List<String> normalized = ids.stream()
+                .map(String::trim)
+                .filter(id -> !id.isBlank())
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM, "deviceId 或 deviceIds 不能为空");
+        }
+        return ApiResponse.ok(toVoList(
+                new ArrayList<>(devicePushAppService.listPushStatusByDeviceIds(normalized).values())));
     }
 
     private List<MptDevicePushStatusVo> toVoList(List<DevicePushAppService.DevicePushStatusView> views) {

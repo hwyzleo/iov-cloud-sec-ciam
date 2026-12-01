@@ -462,44 +462,36 @@ class DevicePushAppServiceTest {
         }
 
         @Test
-        @DisplayName("设备维度：返回该设备当前账号与脱敏推送状态（设备行仅一个当前归属）")
-        void deviceScopeReturnsOwnerAndMaskedStatus() {
-            when(deviceRepository.findPushEndpointsByDeviceId(DEVICE_ID))
-                    .thenReturn(List.of(endpoint(USER_ID, cipherOf(PLAIN_TOKEN))));
+        @DisplayName("设备维度批量：一次返回当前页各设备的脱敏推送状态与归属账号")
+        void deviceScopeBatchReturnsOwnerAndMaskedStatus() {
+            when(deviceRepository.findPushEndpointsByDeviceIds(List.of(DEVICE_ID, "DEV-2")))
+                    .thenReturn(List.of(endpoint(USER_ID, cipherOf(PLAIN_TOKEN)),
+                            DevicePushEndpoint.builder()
+                                    .deviceId("DEV-2").userId(USER_ID).clientId(CLIENT_ID)
+                                    .clientType(MOBILE).deviceStatus(1).build()));
 
-            List<DevicePushAppService.DevicePushStatusView> views = service.listPushStatusByDevice(DEVICE_ID);
+            var views = service.listPushStatusByDeviceIds(List.of(DEVICE_ID, "DEV-2"));
 
-            assertEquals(1, views.size());
-            assertEquals(DEVICE_ID, views.get(0).deviceId());
-            assertEquals(USER_ID, views.get(0).userId());
-            assertTrue(views.get(0).pushConfigured());
-            assertEquals(PLAIN_TOKEN.substring(PLAIN_TOKEN.length() - 4), views.get(0).pushTokenSuffix());
-            assertNotEquals(PLAIN_TOKEN, views.get(0).pushTokenSuffix());
+            assertEquals(2, views.size());
+            var configured = views.get(DEVICE_ID);
+            assertEquals(USER_ID, configured.userId());
+            assertTrue(configured.pushConfigured());
+            assertEquals(PLAIN_TOKEN.substring(PLAIN_TOKEN.length() - 4), configured.pushTokenSuffix());
+            assertNotEquals(PLAIN_TOKEN, configured.pushTokenSuffix());
+            assertFalse(views.get("DEV-2").pushConfigured());
+            assertNull(views.get("DEV-2").pushTokenSuffix());
         }
 
         @Test
-        @DisplayName("设备维度：设备不存在或未配推送返回空/未配置，不伪报错误")
-        void deviceScopeEmptyOrUnconfigured() {
-            when(deviceRepository.findPushEndpointsByDeviceId("DEV-NONE")).thenReturn(List.of());
-            assertTrue(service.listPushStatusByDevice("DEV-NONE").isEmpty());
+        @DisplayName("设备维度批量：空集合/空白标识不触发查询，未命中设备不返回键")
+        void deviceScopeBatchEmptyInputs() {
+            assertTrue(service.listPushStatusByDeviceIds(null).isEmpty());
+            assertTrue(service.listPushStatusByDeviceIds(List.of()).isEmpty());
+            assertTrue(service.listPushStatusByDeviceIds(List.of(" ", "")).isEmpty());
+            verify(deviceRepository, never()).findPushEndpointsByDeviceIds(any());
 
-            when(deviceRepository.findPushEndpointsByDeviceId(DEVICE_ID))
-                    .thenReturn(List.of(DevicePushEndpoint.builder()
-                            .deviceId(DEVICE_ID).userId(USER_ID).clientId(CLIENT_ID)
-                            .clientType(MOBILE).deviceStatus(1).build()));
-            List<DevicePushAppService.DevicePushStatusView> unconfigured =
-                    service.listPushStatusByDevice(DEVICE_ID);
-            assertEquals(1, unconfigured.size());
-            assertFalse(unconfigured.get(0).pushConfigured());
-            assertNull(unconfigured.get(0).pushTokenSuffix());
-        }
-
-        @Test
-        @DisplayName("设备维度：deviceId 缺失按参数错误拒绝")
-        void blankDeviceIdRejected() {
-            assertEquals(CiamErrorCode.INVALID_PARAM,
-                    assertThrows(BusinessException.class,
-                            () -> service.listPushStatusByDevice(" ")).getErrorCode());
+            when(deviceRepository.findPushEndpointsByDeviceIds(List.of("DEV-NONE"))).thenReturn(List.of());
+            assertTrue(service.listPushStatusByDeviceIds(List.of("DEV-NONE")).isEmpty());
         }
     }
 

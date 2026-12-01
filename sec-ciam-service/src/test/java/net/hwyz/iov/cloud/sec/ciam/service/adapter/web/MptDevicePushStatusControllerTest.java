@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -128,7 +129,7 @@ class MptDevicePushStatusControllerTest {
     @DisplayName("设备维度推送状态接口复用同一权限点并按 deviceId 查询")
     void deviceScopePermissionAndPath() throws Exception {
         Method method = MptDeviceController.class.getDeclaredMethod(
-                "getDevicePushStatusByDevice", String.class);
+                "getDevicePushStatusByDevice", List.class, String.class);
         RequiresPermissions permission = method.getAnnotation(RequiresPermissions.class);
         assertNotNull(permission, "设备维度推送状态接口缺少权限点");
         assertTrue(List.of(permission.value()).contains(PERMISSION), "权限点不匹配");
@@ -139,16 +140,16 @@ class MptDevicePushStatusControllerTest {
     }
 
     @Test
-    @DisplayName("设备维度返回当前账号与脱敏推送状态，设备不存在返回空列表")
+    @DisplayName("设备维度批量返回当前账号与脱敏推送状态，未命中返回空列表")
     void deviceScopeReturnsOwnerAndMaskedStatus() throws Exception {
-        when(devicePushAppService.listPushStatusByDevice("DEV-1")).thenReturn(List.of(
-                new DevicePushAppService.DevicePushStatusView("DEV-1", "U-9", "iphone-capp", "MOBILE",
+        when(devicePushAppService.listPushStatusByDeviceIds(List.of("DEV-1", "DEV-2"))).thenReturn(Map.of(
+                "DEV-1", new DevicePushAppService.DevicePushStatusView("DEV-1", "U-9", "iphone-capp", "MOBILE",
                         "iOS 18", 1, true, FULL_TOKEN.substring(FULL_TOKEN.length() - 4),
                         "APNS", "iphone-capp", Instant.parse("2026-12-01T00:00:00Z"),
                         Instant.parse("2026-11-30T00:00:00Z"))));
-        when(devicePushAppService.listPushStatusByDevice("DEV-NONE")).thenReturn(List.of());
 
-        String body = mockMvc.perform(get("/api/mpt/device/v1/devices/push-status").param("deviceId", "DEV-1"))
+        String body = mockMvc.perform(get("/api/mpt/device/v1/devices/push-status")
+                        .param("deviceIds", "DEV-1,DEV-2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].deviceId").value("DEV-1"))
@@ -157,8 +158,20 @@ class MptDevicePushStatusControllerTest {
                 .andReturn().getResponse().getContentAsString();
         assertFalse(body.contains(FULL_TOKEN), "设备维度响应不得出现完整 token");
 
-        mockMvc.perform(get("/api/mpt/device/v1/devices/push-status").param("deviceId", "DEV-NONE"))
+        // 单设备兼容别名
+        when(devicePushAppService.listPushStatusByDeviceIds(List.of("DEV-1"))).thenReturn(Map.of());
+        mockMvc.perform(get("/api/mpt/device/v1/devices/push-status").param("deviceId", "DEV-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("设备维度缺少 deviceId/deviceIds 显式返回参数错误")
+    void deviceScopeMissingIdsIsExplicit() throws Exception {
+        mockMvc.perform(get("/api/mpt/device/v1/devices/push-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(
+                        net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode
+                                .INVALID_PARAM.getCode()));
     }
 }

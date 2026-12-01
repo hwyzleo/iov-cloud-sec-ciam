@@ -21,7 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 设备推送端点应用服务（SEC-CIAM-DSN-CR-008 D008-02～D008-09）。
@@ -215,24 +218,28 @@ public class DevicePushAppService {
     }
 
     /**
-     * 按设备查询该设备当前归属账号及其推送状态（SEC-CIAM-DSN-CR-009 MPT 设备维度）。
-     * <p>
-     * 设备表一行仅一个当前归属账号（方案 B），当前最多返回一条；保留 List 形状以兼容后续多账号模型。
-     * 完整 token 不解密返回，仅返回脱敏后缀与账号标识。
+     * 批量查询设备推送状态，供 MPT 设备列表一次性填充（避免逐行查询）。
      *
-     * @param deviceId 设备业务唯一标识
-     * @return 该设备的推送状态视图列表（设备不存在或无所有权记录时为空）
-     * @throws BusinessException deviceId 缺失
+     * @param deviceIds 设备业务唯一标识集合
+     * @return deviceId → 推送状态视图（未命中不包含该键）
      */
-    public List<DevicePushStatusView> listPushStatusByDevice(String deviceId) {
-        if (deviceId == null || deviceId.isBlank()) {
-            throw new BusinessException(CiamErrorCode.INVALID_PARAM, "deviceId 不能为空");
+    public Map<String, DevicePushStatusView> listPushStatusByDeviceIds(Collection<String> deviceIds) {
+        if (deviceIds == null || deviceIds.isEmpty()) {
+            return Map.of();
         }
-        List<DevicePushEndpoint> endpoints = deviceRepository.findPushEndpointsByDeviceId(deviceId.trim());
-        List<DevicePushStatusView> views = toStatusViews(endpoints);
-        log.info("[device-push] MPT 设备维度推送状态查询完成 maskedDeviceId={} count={}",
-                pushDomainService.maskDeviceId(deviceId), views.size());
-        return views;
+        List<String> ids = deviceIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, DevicePushStatusView> result = new LinkedHashMap<>();
+        for (DevicePushStatusView view : toStatusViews(deviceRepository.findPushEndpointsByDeviceIds(ids))) {
+            result.put(view.deviceId(), view);
+        }
+        return result;
     }
 
     /**

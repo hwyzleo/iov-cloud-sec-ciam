@@ -101,15 +101,12 @@ public interface DeviceRepository {
     List<DevicePushEndpoint> findPushEndpointsByUserId(String userId);
 
     /**
-     * 查询指定设备的推送状态（按 deviceId 限定，用于设备维度只读排查）。
-     * <p>
-     * 设备表 `uk_device_id` 唯一且一行仅一个当前归属账号（SEC-CIAM-DSN-CR-009 方案 B），
-     * 因此当前最多返回一条；保留 List 形状以兼容后续多账号模型演进。
+     * 批量查询指定设备的推送端点（用于 MPT 设备列表一次性填充推送列，避免逐行查询）。
      *
-     * @param deviceId 设备业务唯一标识
-     * @return 该设备的推送状态视图列表（不存在返回空列表）
+     * @param deviceIds 设备业务唯一标识集合
+     * @return 命中的设备推送端点（不存在或无有效行的设备不返回）
      */
-    List<DevicePushEndpoint> findPushEndpointsByDeviceId(String deviceId);
+    List<DevicePushEndpoint> findPushEndpointsByDeviceIds(java.util.Collection<String> deviceIds);
 
     /**
      * 定向更新推送端点四列（上报成功路径）。

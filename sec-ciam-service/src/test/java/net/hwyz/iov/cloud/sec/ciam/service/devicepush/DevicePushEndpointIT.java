@@ -356,17 +356,18 @@ class DevicePushEndpointIT extends DevicePushItBase {
         String device = insertDevice("IT-CR009-M1-" + RUN_SUFFIX, owner, "MOBILE", 1, 1);
         devicePushAppService.reportEndpoint(command(device, owner, TOKEN));
 
-        List<DevicePushAppService.DevicePushStatusView> views =
-                devicePushAppService.listPushStatusByDevice(device);
+        Map<String, DevicePushAppService.DevicePushStatusView> views =
+                devicePushAppService.listPushStatusByDeviceIds(
+                        List.of(device, "IT-CR009-NONE-" + RUN_SUFFIX));
 
         assertEquals(1, views.size(), "设备表一行仅一个当前归属，设备维度最多一条");
-        assertEquals(device, views.get(0).deviceId());
-        assertEquals(owner, views.get(0).userId(), "设备维度必须返回当前归属账号");
-        assertTrue(views.get(0).pushConfigured());
-        assertEquals(TOKEN.substring(TOKEN.length() - 4), views.get(0).pushTokenSuffix());
-        assertNotEquals(TOKEN, views.get(0).pushTokenSuffix());
-
-        assertTrue(devicePushAppService.listPushStatusByDevice("IT-CR009-NONE-" + RUN_SUFFIX).isEmpty());
+        DevicePushAppService.DevicePushStatusView view = views.get(device);
+        assertEquals(device, view.deviceId());
+        assertEquals(owner, view.userId(), "设备维度必须返回当前归属账号");
+        assertTrue(view.pushConfigured());
+        assertEquals(TOKEN.substring(TOKEN.length() - 4), view.pushTokenSuffix());
+        assertNotEquals(TOKEN, view.pushTokenSuffix());
+        assertFalse(views.containsKey("IT-CR009-NONE-" + RUN_SUFFIX), "未命中设备不返回键");
     }
 
     @Test
