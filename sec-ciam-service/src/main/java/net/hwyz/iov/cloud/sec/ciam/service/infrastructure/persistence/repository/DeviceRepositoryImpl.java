@@ -173,6 +173,21 @@ public class DeviceRepositoryImpl implements DeviceRepository {
     }
 
     @Override
+    public List<DevicePushEndpoint> findPushEndpointsByDeviceId(String deviceId) {
+        List<DevicePo> entities = mapper.selectList(new LambdaQueryWrapper<DevicePo>()
+                .select(DevicePo::getDeviceId, DevicePo::getUserId, DevicePo::getClientId,
+                        DevicePo::getClientType, DevicePo::getDeviceOs, DevicePo::getDeviceStatus,
+                        DevicePo::getPushToken, DevicePo::getPushChannel, DevicePo::getPushAppId,
+                        DevicePo::getPushUpdatedTime, DevicePo::getLastLoginTime)
+                .eq(DevicePo::getDeviceId, deviceId)
+                .eq(DevicePo::getRowValid, 1));
+        return entities.stream()
+                .map(this::toPushEndpoint)
+                .filter(endpoint -> endpoint != null)
+                .toList();
+    }
+
+    @Override
     public int updatePushEndpoint(String deviceId, String pushTokenCipher, String pushChannel,
                                  String pushAppId, Instant pushUpdatedTime) {
         return mapper.update(null, new LambdaUpdateWrapper<DevicePo>()

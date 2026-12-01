@@ -73,17 +73,18 @@ class MptDevicePushStatusControllerTest {
     @DisplayName("返回脱敏后缀与配置状态，响应体不出现完整 token")
     void returnsMaskedStatus() throws Exception {
         when(devicePushAppService.listPushStatus("U-1")).thenReturn(List.of(
-                new DevicePushAppService.DevicePushStatusView("DEV-1", "android-capp", "MOBILE",
+                new DevicePushAppService.DevicePushStatusView("DEV-1", "U-1", "android-capp", "MOBILE",
                         "Android 15", 1, true, FULL_TOKEN.substring(FULL_TOKEN.length() - 4),
                         "JPUSH", "android-capp", Instant.parse("2026-12-01T00:00:00Z"),
                         Instant.parse("2026-11-30T00:00:00Z")),
-                new DevicePushAppService.DevicePushStatusView("DEV-2", "iphone-capp", "MOBILE",
+                new DevicePushAppService.DevicePushStatusView("DEV-2", "U-1", "iphone-capp", "MOBILE",
                         "iOS 18", 0, false, null, null, null, null, null)));
 
         String body = mockMvc.perform(get("/api/mpt/device/v1/devices/push-targets")
                         .param("userId", "U-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("000000"))
+                .andExpect(jsonPath("$.data[0].userId").value("U-1"))
                 .andExpect(jsonPath("$.data[0].pushConfigured").value(true))
                 .andExpect(jsonPath("$.data[0].pushTokenSuffix").value("1234"))
                 .andExpect(jsonPath("$.data[0].channel").value("JPUSH"))
@@ -121,5 +122,43 @@ class MptDevicePushStatusControllerTest {
                 .andExpect(jsonPath("$.code")
                         .value(net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode
                                 .INTERNAL_ERROR.getCode()));
+    }
+
+    @Test
+    @DisplayName("设备维度推送状态接口复用同一权限点并按 deviceId 查询")
+    void deviceScopePermissionAndPath() throws Exception {
+        Method method = MptDeviceController.class.getDeclaredMethod(
+                "getDevicePushStatusByDevice", String.class);
+        RequiresPermissions permission = method.getAnnotation(RequiresPermissions.class);
+        assertNotNull(permission, "设备维度推送状态接口缺少权限点");
+        assertTrue(List.of(permission.value()).contains(PERMISSION), "权限点不匹配");
+
+        GetMapping mapping = method.getAnnotation(GetMapping.class);
+        assertNotNull(mapping);
+        assertTrue(List.of(mapping.value()).contains("/devices/push-status"));
+    }
+
+    @Test
+    @DisplayName("设备维度返回当前账号与脱敏推送状态，设备不存在返回空列表")
+    void deviceScopeReturnsOwnerAndMaskedStatus() throws Exception {
+        when(devicePushAppService.listPushStatusByDevice("DEV-1")).thenReturn(List.of(
+                new DevicePushAppService.DevicePushStatusView("DEV-1", "U-9", "iphone-capp", "MOBILE",
+                        "iOS 18", 1, true, FULL_TOKEN.substring(FULL_TOKEN.length() - 4),
+                        "APNS", "iphone-capp", Instant.parse("2026-12-01T00:00:00Z"),
+                        Instant.parse("2026-11-30T00:00:00Z"))));
+        when(devicePushAppService.listPushStatusByDevice("DEV-NONE")).thenReturn(List.of());
+
+        String body = mockMvc.perform(get("/api/mpt/device/v1/devices/push-status").param("deviceId", "DEV-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].deviceId").value("DEV-1"))
+                .andExpect(jsonPath("$.data[0].userId").value("U-9"))
+                .andExpect(jsonPath("$.data[0].pushTokenSuffix").value("1234"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(body.contains(FULL_TOKEN), "设备维度响应不得出现完整 token");
+
+        mockMvc.perform(get("/api/mpt/device/v1/devices/push-status").param("deviceId", "DEV-NONE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
     }
 }

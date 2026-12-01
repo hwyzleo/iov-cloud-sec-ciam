@@ -350,6 +350,26 @@ class DevicePushEndpointIT extends DevicePushItBase {
     }
 
     @Test
+    @DisplayName("AC009 设备维度：按 deviceId 返回当前归属账号与脱敏状态，未知设备为空")
+    void deviceScopeReturnsOwnerAndMaskedStatus() {
+        String owner = "IT-CR009-MPT-" + RUN_SUFFIX;
+        String device = insertDevice("IT-CR009-M1-" + RUN_SUFFIX, owner, "MOBILE", 1, 1);
+        devicePushAppService.reportEndpoint(command(device, owner, TOKEN));
+
+        List<DevicePushAppService.DevicePushStatusView> views =
+                devicePushAppService.listPushStatusByDevice(device);
+
+        assertEquals(1, views.size(), "设备表一行仅一个当前归属，设备维度最多一条");
+        assertEquals(device, views.get(0).deviceId());
+        assertEquals(owner, views.get(0).userId(), "设备维度必须返回当前归属账号");
+        assertTrue(views.get(0).pushConfigured());
+        assertEquals(TOKEN.substring(TOKEN.length() - 4), views.get(0).pushTokenSuffix());
+        assertNotEquals(TOKEN, views.get(0).pushTokenSuffix());
+
+        assertTrue(devicePushAppService.listPushStatusByDevice("IT-CR009-NONE-" + RUN_SUFFIX).isEmpty());
+    }
+
+    @Test
     @DisplayName("AC008-09 审计记录不含完整 token，仅保留后 4 位")
     void auditDoesNotContainFullToken() {
         String deviceId = insertDevice("IT-CR008-AUD-" + RUN_SUFFIX, OWNER, "MOBILE", 1, 1);

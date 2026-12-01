@@ -22,6 +22,9 @@ public class MptDevicePushStatusVo {
     /** 设备业务唯一标识 */
     private String deviceId;
 
+    /** 设备当前归属账号（SEC-CIAM-DSN-CR-009：设备维度查询时需要回答“该设备属于哪个账号”） */
+    private String userId;
+
     /** 设备登记的 OAuth 客户端标识 */
     private String clientId;
 

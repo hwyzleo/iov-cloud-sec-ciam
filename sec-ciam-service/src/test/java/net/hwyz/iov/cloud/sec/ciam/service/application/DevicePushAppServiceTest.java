@@ -460,6 +460,47 @@ class DevicePushAppServiceTest {
             assertEquals(CiamErrorCode.INVALID_PARAM,
                     assertThrows(BusinessException.class, () -> service.listPushStatus(null)).getErrorCode());
         }
+
+        @Test
+        @DisplayName("设备维度：返回该设备当前账号与脱敏推送状态（设备行仅一个当前归属）")
+        void deviceScopeReturnsOwnerAndMaskedStatus() {
+            when(deviceRepository.findPushEndpointsByDeviceId(DEVICE_ID))
+                    .thenReturn(List.of(endpoint(USER_ID, cipherOf(PLAIN_TOKEN))));
+
+            List<DevicePushAppService.DevicePushStatusView> views = service.listPushStatusByDevice(DEVICE_ID);
+
+            assertEquals(1, views.size());
+            assertEquals(DEVICE_ID, views.get(0).deviceId());
+            assertEquals(USER_ID, views.get(0).userId());
+            assertTrue(views.get(0).pushConfigured());
+            assertEquals(PLAIN_TOKEN.substring(PLAIN_TOKEN.length() - 4), views.get(0).pushTokenSuffix());
+            assertNotEquals(PLAIN_TOKEN, views.get(0).pushTokenSuffix());
+        }
+
+        @Test
+        @DisplayName("设备维度：设备不存在或未配推送返回空/未配置，不伪报错误")
+        void deviceScopeEmptyOrUnconfigured() {
+            when(deviceRepository.findPushEndpointsByDeviceId("DEV-NONE")).thenReturn(List.of());
+            assertTrue(service.listPushStatusByDevice("DEV-NONE").isEmpty());
+
+            when(deviceRepository.findPushEndpointsByDeviceId(DEVICE_ID))
+                    .thenReturn(List.of(DevicePushEndpoint.builder()
+                            .deviceId(DEVICE_ID).userId(USER_ID).clientId(CLIENT_ID)
+                            .clientType(MOBILE).deviceStatus(1).build()));
+            List<DevicePushAppService.DevicePushStatusView> unconfigured =
+                    service.listPushStatusByDevice(DEVICE_ID);
+            assertEquals(1, unconfigured.size());
+            assertFalse(unconfigured.get(0).pushConfigured());
+            assertNull(unconfigured.get(0).pushTokenSuffix());
+        }
+
+        @Test
+        @DisplayName("设备维度：deviceId 缺失按参数错误拒绝")
+        void blankDeviceIdRejected() {
+            assertEquals(CiamErrorCode.INVALID_PARAM,
+                    assertThrows(BusinessException.class,
+                            () -> service.listPushStatusByDevice(" ")).getErrorCode());
+        }
     }
 
     // ---- 最近活跃事实（SEC-CIAM-DSN-CR-009 D009-02）----

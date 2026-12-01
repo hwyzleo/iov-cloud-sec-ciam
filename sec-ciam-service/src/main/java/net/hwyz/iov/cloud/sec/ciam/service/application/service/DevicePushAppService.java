@@ -208,6 +208,37 @@ public class DevicePushAppService {
             throw new BusinessException(CiamErrorCode.INVALID_PARAM, "userId 不能为空");
         }
         List<DevicePushEndpoint> endpoints = deviceRepository.findPushEndpointsByUserId(userId.trim());
+        List<DevicePushStatusView> views = toStatusViews(endpoints);
+        log.info("[device-push] MPT 推送状态查询完成 userIdHash={} count={}",
+                Integer.toHexString(String.valueOf(userId).hashCode()), views.size());
+        return views;
+    }
+
+    /**
+     * 按设备查询该设备当前归属账号及其推送状态（SEC-CIAM-DSN-CR-009 MPT 设备维度）。
+     * <p>
+     * 设备表一行仅一个当前归属账号（方案 B），当前最多返回一条；保留 List 形状以兼容后续多账号模型。
+     * 完整 token 不解密返回，仅返回脱敏后缀与账号标识。
+     *
+     * @param deviceId 设备业务唯一标识
+     * @return 该设备的推送状态视图列表（设备不存在或无所有权记录时为空）
+     * @throws BusinessException deviceId 缺失
+     */
+    public List<DevicePushStatusView> listPushStatusByDevice(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM, "deviceId 不能为空");
+        }
+        List<DevicePushEndpoint> endpoints = deviceRepository.findPushEndpointsByDeviceId(deviceId.trim());
+        List<DevicePushStatusView> views = toStatusViews(endpoints);
+        log.info("[device-push] MPT 设备维度推送状态查询完成 maskedDeviceId={} count={}",
+                pushDomainService.maskDeviceId(deviceId), views.size());
+        return views;
+    }
+
+    /**
+     * 推送端点事实 → MPT 只读视图（不含完整 token）。
+     */
+    private List<DevicePushStatusView> toStatusViews(List<DevicePushEndpoint> endpoints) {
         List<DevicePushStatusView> views = new ArrayList<>(endpoints.size());
         for (DevicePushEndpoint endpoint : endpoints) {
             String suffix = null;
@@ -217,6 +248,7 @@ public class DevicePushAppService {
             }
             views.add(new DevicePushStatusView(
                     endpoint.getDeviceId(),
+                    endpoint.getUserId(),
                     endpoint.getClientId(),
                     endpoint.getClientType(),
                     endpoint.getDeviceOs(),
@@ -228,8 +260,6 @@ public class DevicePushAppService {
                     endpoint.getPushUpdatedTime(),
                     endpoint.getLastLoginTime()));
         }
-        log.info("[device-push] MPT 推送状态查询完成 userIdHash={} count={}",
-                Integer.toHexString(String.valueOf(userId).hashCode()), views.size());
         return views;
     }
 
@@ -341,9 +371,13 @@ public class DevicePushAppService {
 
     /**
      * MPT 只读推送状态视图（不含完整 token）。
+     * <p>
+     * {@code userId} 为该行设备的当前归属账号（SEC-CIAM-DSN-CR-009）：账号维度查询时为请求账号，
+     * 设备维度查询时用于回答“当前设备属于哪个账号”。
      */
     public record DevicePushStatusView(
             String deviceId,
+            String userId,
             String clientId,
             String clientType,
             String deviceOs,

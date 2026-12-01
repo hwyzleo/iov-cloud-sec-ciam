@@ -101,6 +101,17 @@ public interface DeviceRepository {
     List<DevicePushEndpoint> findPushEndpointsByUserId(String userId);
 
     /**
+     * 查询指定设备的推送状态（按 deviceId 限定，用于设备维度只读排查）。
+     * <p>
+     * 设备表 `uk_device_id` 唯一且一行仅一个当前归属账号（SEC-CIAM-DSN-CR-009 方案 B），
+     * 因此当前最多返回一条；保留 List 形状以兼容后续多账号模型演进。
+     *
+     * @param deviceId 设备业务唯一标识
+     * @return 该设备的推送状态视图列表（不存在返回空列表）
+     */
+    List<DevicePushEndpoint> findPushEndpointsByDeviceId(String deviceId);
+
+    /**
      * 定向更新推送端点四列（上报成功路径）。
      *
      * @return 受影响行数（0 表示设备不存在或逻辑无效）

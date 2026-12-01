@@ -81,9 +81,26 @@ public class MptDeviceController extends BaseController {
     @RequiresPermissions("user:account:device:push:view")
     @GetMapping("/devices/push-targets")
     public ApiResponse<List<MptDevicePushStatusVo>> getDevicePushStatus(@RequestParam String userId) {
-        List<MptDevicePushStatusVo> voList = devicePushAppService.listPushStatus(userId).stream()
+        return ApiResponse.ok(toVoList(devicePushAppService.listPushStatus(userId)));
+    }
+
+    /**
+     * 查询指定设备的当前账号及推送状态（只读，SEC-CIAM-DSN-CR-009 设备维度）。
+     * <p>
+     * 设备表一行仅一个当前归属账号（方案 B），当前最多返回一条；保留列表形状以便后续多账号模型演进。
+     * 完整 token 不解密返回，仅返回脱敏后缀；复用既有 MPT 推送状态权限点。
+     */
+    @RequiresPermissions("user:account:device:push:view")
+    @GetMapping("/devices/push-status")
+    public ApiResponse<List<MptDevicePushStatusVo>> getDevicePushStatusByDevice(@RequestParam String deviceId) {
+        return ApiResponse.ok(toVoList(devicePushAppService.listPushStatusByDevice(deviceId)));
+    }
+
+    private List<MptDevicePushStatusVo> toVoList(List<DevicePushAppService.DevicePushStatusView> views) {
+        return views.stream()
                 .map(view -> MptDevicePushStatusVo.builder()
                         .deviceId(view.deviceId())
+                        .userId(view.userId())
                         .clientId(view.clientId())
                         .clientType(view.clientType())
                         .deviceOs(view.deviceOs())
@@ -96,6 +113,5 @@ public class MptDeviceController extends BaseController {
                         .lastLoginTime(view.lastLoginTime())
                         .build())
                 .collect(Collectors.toList());
-        return ApiResponse.ok(voList);
     }
 }
