@@ -15,8 +15,17 @@
 - 参考 Notion Page ID: 4080ec7a4b92800d9d50d90d49a50427
 - 变更记录 Notion Page ID: c8f3b07a76bf40ff9a852173ff70f9e5
 
+# 当前项目系统架构文档
+- 参考 Notion Page ID: 4120ec7a4b928056b428ce105d2a574e
+
+# 当前项目功能架构文档
+- 参考 Notion Page ID: 4130ec7a4b92803c85e6cba0775b6746
+
 # 当前项目数据库文档
 - 参考 Notion Page ID: 4130ec7a4b92804c8b04eb02b855901b
+
+# 当前项目错误码文档
+- 参考 Notion Page ID: 4290ec7a4b9280398524fd12b08d6dfc
 
 # graphify
 
