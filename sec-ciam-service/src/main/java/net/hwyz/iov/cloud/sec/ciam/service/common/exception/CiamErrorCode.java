@@ -96,6 +96,15 @@ public enum CiamErrorCode implements ErrorCode {
     LOGIN_TICKET_MISMATCH("701335", "票据与设备或车辆不匹配"),
     LOGIN_TICKET_SERVICE_UNAVAILABLE("701336", "票据服务不可用"),
 
+    // ---- APP 请求签名 AppKey（SEC-CIAM-DSN-CR-010 §15.7）----
+    APP_KEY_NOT_FOUND("701337", "AppId 不存在"),
+    APP_KEY_EXPIRED("701338", "Secret 已过期"),
+    APP_KEY_REVOKED("701339", "AppId 已吊销"),
+    APP_KEY_ROTATION_FORBIDDEN("701340", "非所有者或状态不允许轮换"),
+    APP_KEY_QUOTA_EXCEEDED("701341", "活跃 AppKey 数量超限"),
+    APP_KEY_KMS_UNAVAILABLE("701342", "密钥托管服务不可用"),
+    APP_KEY_ALREADY_ACTIVE("701343", "AppKey 已存在，请使用轮换"),
+
     // ---- 绑定与合并 ----
     UNBIND_LAST_IDENTITY("701401", "不能解绑最后一种登录方式"),
     MERGE_REQUEST_PENDING("701402", "存在待处理的合并申请"),

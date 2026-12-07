@@ -640,3 +640,39 @@ CREATE TABLE `ciam_device_session` (
   KEY `idx_device_status` (`device_id`, `session_status`),
   KEY `idx_device_expire` (`expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='IVI 设备会话（SEC-CIAM-DSN-CR-005）';
+
+-- ============================================================================
+-- 十三、APP 请求签名 AppKey 表组（SEC-CIAM-DSN-CR-010 / V16）
+-- 包含: ciam_app_key
+-- ============================================================================
+
+-- ----------------------------
+-- 20. ciam_app_key — APP 请求签名 AppKey（AppId/Secret）表
+-- ----------------------------
+DROP TABLE IF EXISTS `ciam_app_key`;
+CREATE TABLE `ciam_app_key` (
+  `id`                    BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `app_id`                VARCHAR(64)   NOT NULL                COMMENT 'AppId，全局唯一（app_ + 32 位十六进制）',
+  `user_id`               VARCHAR(64)   NOT NULL                COMMENT '属主用户',
+  `client_id`             VARCHAR(64)   NOT NULL                COMMENT '签发客户端',
+  `device_id`             VARCHAR(64)   NOT NULL                COMMENT '签发设备（认证会话事实）',
+  `device_fingerprint`    VARCHAR(128)  DEFAULT NULL            COMMENT 'SDK 上报设备指纹（审计补充，不覆盖会话 device_id）',
+  `secret_version`        INT           NOT NULL DEFAULT 1      COMMENT 'Secret 单调版本（轮换递增）',
+  `app_secret_ciphertext` VARCHAR(512)  NOT NULL                COMMENT 'OpenBao Transit 密文，仅存密文',
+  `status`                VARCHAR(16)   NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/ROTATED/REVOKED/EXPIRED',
+  `issued_at`             DATETIME(3)   NOT NULL                COMMENT '签发时刻（UTC）',
+  `expires_at`            DATETIME(3)   NOT NULL                COMMENT 'Secret 到期绝对时刻（UTC）',
+  `revoked_at`            DATETIME(3)   DEFAULT NULL            COMMENT '吊销时刻（UTC）',
+  `revoke_reason`         VARCHAR(64)   DEFAULT NULL            COMMENT '吊销原因码',
+  `description`           VARCHAR(255)  DEFAULT NULL            COMMENT '备注',
+  `create_time`           DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
+  `create_by`             VARCHAR(64)   DEFAULT NULL            COMMENT '创建者',
+  `modify_time`           DATETIME(3)   DEFAULT NULL            COMMENT '修改时间（UTC）',
+  `modify_by`             VARCHAR(64)   DEFAULT NULL            COMMENT '修改者',
+  `row_version`           INT           NOT NULL DEFAULT 1      COMMENT '记录版本（并发轮换条件更新）',
+  `row_valid`             TINYINT       NOT NULL DEFAULT 1      COMMENT '记录是否有效：1-有效，0-无效',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_app_id` (`app_id`),
+  UNIQUE KEY `uk_active_app` (`user_id`, `client_id`, `device_id`),
+  KEY `idx_status_expire` (`status`, `expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='APP 请求签名 AppKey（SEC-CIAM-DSN-CR-010）';

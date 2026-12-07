@@ -2,7 +2,7 @@
 
 ## 概述
 
-本文档基于 `design.md` 中的字段级表结构建议，对 CIAM 系统全部 18 张核心业务表进行逐表确认，明确每个字段的名称、类型、是否可空、默认值、注释及状态枚举值。
+本文档基于 `design.md` 中的字段级表结构建议，对 CIAM 系统全部 20 张核心业务表进行逐表确认，明确每个字段的名称、类型、是否可空、默认值、注释及状态枚举值。
 
 ## 设计约定
 
@@ -1125,7 +1125,65 @@
 | `ciam_deactivation_request` | `execute_status` | 0-待执行, 1-已执行, 2-失败 |
 | `ciam_owner_cert_state` | `cert_status` | 0-未认证, 1-认证中, 2-已认证, 3-认证失败, 4-已失效 |
 | `ciam_device_session` | `session_status` | 1-有效, 0-已撤销, 2-已过期/被替换 |
+| `ciam_app_key` | `status` | ACTIVE-活跃, ROTATED-旧版本, REVOKED-已吊销, EXPIRED-已过期 |
 | `ciam_device_session` | `proof_type` | MTLS_CERT, KEY_SIGNATURE |
+
+---
+
+### 21. ciam_app_key — APP 请求签名 AppKey 表（SEC-CIAM-DSN-CR-010）
+
+用途：SGW 数据面请求 HMAC-SHA256 验签所需的 AppId/Secret 事实源（对应 EDD-SGW-DSN-CR-005 §12.3 外部契约）。
+单一活跃 Secret 为契约前提（上游签名串无密钥版本标识）：同一 AppId 仅保留当前 Secret 版本，
+轮换在**原行**替换密文并递增 `secret_version`，旧 Secret 立即作废。
+
+迁移：`V16__create_ciam_app_key.sql`（仅新增表，不修改 V1～V15）。
+
+| # | 字段名 | 类型 | 可空 | 默认值 | 注释 |
+|---|--------|------|------|--------|------|
+| 1 | `id` | `BIGINT` | NO | AUTO_INCREMENT | 主键 |
+| 2 | `app_id` | `VARCHAR(64)` | NO | — | AppId，全局唯一（`app_` + 32 位十六进制随机） |
+| 3 | `user_id` | `VARCHAR(64)` | NO | — | 属主用户 |
+| 4 | `client_id` | `VARCHAR(64)` | NO | — | 签发客户端（取认证上下文） |
+| 5 | `device_id` | `VARCHAR(64)` | NO | — | 签发设备（取认证会话事实，不接受请求体自报） |
+| 6 | `device_fingerprint` | `VARCHAR(128)` | YES | `NULL` | SDK 上报设备指纹（仅审计补充，不覆盖会话 `device_id`） |
+| 7 | `secret_version` | `INT` | NO | `1` | Secret 单调版本（轮换递增，SGW 缓存判定用） |
+| 8 | `app_secret_ciphertext` | `VARCHAR(512)` | NO | — | OpenBao Transit 密文（`vault:v1:<base64>`），仅存密文 |
+| 9 | `status` | `VARCHAR(16)` | NO | `'ACTIVE'` | AppKey 状态 |
+| 10 | `issued_at` | `DATETIME(3)` | NO | — | 签发时刻（UTC） |
+| 11 | `expires_at` | `DATETIME(3)` | NO | — | Secret 到期绝对时刻（UTC，签发/轮换按 TTL 计算） |
+| 12 | `revoked_at` | `DATETIME(3)` | YES | `NULL` | 吊销时刻（UTC） |
+| 13 | `revoke_reason` | `VARCHAR(64)` | YES | `NULL` | 吊销原因码（长度受限） |
+| 14 | `description` | `VARCHAR(255)` | YES | `NULL` | 备注 |
+| 15 | `create_time` | `DATETIME(3)` | NO | `CURRENT_TIMESTAMP(3)` | 创建时间（UTC） |
+| 16 | `create_by` | `VARCHAR(64)` | YES | `NULL` | 创建者 |
+| 17 | `modify_time` | `DATETIME(3)` | YES | `NULL` | 修改时间（UTC，查询响应 `updatedAt` 取值） |
+| 18 | `modify_by` | `VARCHAR(64)` | YES | `NULL` | 修改者 |
+| 19 | `row_version` | `INT` | NO | `1` | 记录版本（并发轮换条件更新） |
+| 20 | `row_valid` | `TINYINT` | NO | `1` | 记录是否有效 |
+
+状态枚举 `status`（字符串）：
+
+| 值 | 含义 |
+|----|------|
+| `ACTIVE` | 当前活跃 Secret（唯一可用于签发/轮换/查询的状态） |
+| `ROTATED` | 旧 Secret（历史语义保留；单活跃契约下不落库为独立行） |
+| `REVOKED` | 运营/受信调用方吊销，不可逆 |
+| `EXPIRED` | 到达 `expires_at` 后惰性判定置位 |
+
+索引策略：
+
+| 索引名 | 类型 | 字段 |
+|--------|------|------|
+| `PRIMARY` | 主键 | `(id)` |
+| `uk_app_id` | 唯一索引 | `(app_id)`：AppId 全局唯一 |
+| `uk_active_app` | 唯一索引 | `(user_id, client_id, device_id)`：一用户一客户端一设备一行的并发兜底 |
+| `idx_status_expire` | 普通索引 | `(status, expires_at)`：活跃/过期判定 |
+
+约束与实现要点：
+- 数据库、日志、审计、指标不出现 Secret 明文；落库仅 OpenBao Transit 密文（fail-closed，不用本地 `FieldEncryptor`）。
+- 命中 `uk_active_app` 冲突即视为“已存在 AppKey”，不产生第二个活跃 Secret。
+- 轮换使用 `status=ACTIVE AND secret_version=?` 条件更新，影响 0 行表示并发/状态不允许，不覆盖他人 Secret。
+- 应用回滚保留表与已签发状态，不回滚清空密文，不恢复已吊销/已轮换 Secret。
 
 ## 附录：标志位汇总
 
@@ -1164,6 +1222,7 @@
 | `ciam_invitation_relation` | `id` | `relation_id` |
 | `ciam_owner_cert_state` | `id` | `owner_cert_id` |
 | `ciam_device_session` | `id` | `session_id` |
+| `ciam_app_key` | `id` | `app_id` |
 
 ---
 
@@ -1209,6 +1268,7 @@ Java 枚举包路径：`net.hwyz.iov.cloud.sec.ciam.domain.enums`
 | `ChallengeScene` | `ciam_mfa_challenge.challenge_scene` | new_device-新设备登录, geo_change-异地登录, high_risk-高风险操作 |
 | `DecisionResult` | `ciam_risk_event.decision_result` | allow-放行, challenge-挑战, block-阻断, kickout-强制下线 |
 | `ClientType` | `ciam_device_session.client_type` | 设备令牌固定 `IVI`（服务端配置，不接受请求体自报） |
+| `AppKeyStatus` | `ciam_app_key.status` | ACTIVE-活跃, ROTATED-旧版本（单活跃契约下不落库）, REVOKED-已吊销, EXPIRED-已过期 |
 
 ### 标志位字段（TINYINT 0/1）
 

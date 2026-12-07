@@ -83,6 +83,14 @@ public enum AuditEventType {
     DEVICE_PUSH_ENDPOINT_CLEARED("DEVICE_PUSH", "设备推送端点清除"),
     DEVICE_PUSH_ENDPOINT_INVALIDATED("DEVICE_PUSH", "设备推送端点失效回写"),
 
+    // ---- APP 请求签名 AppKey（SEC-CIAM-DSN-CR-010 §15.4/§15.5）----
+    APP_KEY_ISSUED("APP_KEY", "AppKey 签发"),
+    APP_KEY_ISSUE_REJECTED("APP_KEY", "AppKey 签发被拒"),
+    APP_KEY_ROTATED("APP_KEY", "AppKey 轮换"),
+    APP_KEY_ROTATE_REJECTED("APP_KEY", "AppKey 轮换被拒"),
+    APP_KEY_REVOKED("APP_KEY", "AppKey 吊销"),
+    APP_KEY_SECRET_QUERIED("APP_KEY", "AppKey Secret 查询"),
+
     // ---- 车主认证 ----
     OWNER_CERT_CALLBACK("OWNER_CERT", "车主认证回调"),
     OWNER_CERT_QUERY("OWNER_CERT", "车主认证查询"),

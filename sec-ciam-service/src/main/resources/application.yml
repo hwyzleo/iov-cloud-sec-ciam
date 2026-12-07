@@ -59,6 +59,29 @@ ciam:
       - edd-umr
     # 可推送客户端类型固定 MOBILE
     mobile-client-type: MOBILE
+  app-key:
+    # SEC-CIAM-DSN-CR-010 §15.3/§15.4：APP 请求签名 AppKey（ciam_app_key V16）
+    # 默认关闭：OpenBao 地址/令牌/transit-key 由目标环境统一注入，代码不硬编码；
+    # 关闭时签发/轮换/查询/吊销统一 701342 fail-closed，已签发密钥与密文保留（回滚开关）
+    enabled: ${CIAM_APP_KEY_ENABLED:false}
+    # Secret TTL：默认 7 天，可配 7~30 天，越界拒绝启动
+    secret-ttl: ${CIAM_APP_KEY_SECRET_TTL:PT168H}
+    # 签发要求 MOBILE 活跃会话（取认证上下文，不接受请求体自报）
+    mobile-client-type: MOBILE
+    # 按 AppId 查询 Secret 的受信调用方（SGW 验签）
+    allowed-query-callers:
+      - ${CIAM_APP_KEY_QUERY_CALLER:edd-sgw}
+    # 吊销的受信调用方（运营工具/MPT 后端）
+    allowed-revoke-callers:
+      - ${CIAM_APP_KEY_REVOKE_CALLER:edd-mpt}
+    openbao:
+      # 由目标环境 Nacos/密钥系统统一提供；缺失时 enabled=true 拒绝启动
+      address: ${CIAM_APP_KEY_OPENBAO_ADDRESS:}
+      token: ${CIAM_APP_KEY_OPENBAO_TOKEN:}
+      transit-key: ${CIAM_APP_KEY_OPENBAO_TRANSIT_KEY:ciam-app-secret}
+      transit-mount: ${CIAM_APP_KEY_OPENBAO_TRANSIT_MOUNT:transit}
+      connect-timeout: 500ms
+      read-timeout: 1s
 
 spring:
   cloud:
