@@ -27,8 +27,12 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -48,22 +52,83 @@ public class AccountQueryAppService {
     private final SearchService searchService;
     private final FieldEncryptor fieldEncryptor;
 
+    /** 批量查询去重后上限（SEC-CIAM-DSN-CR-011 §16.5，超出不截断） */
+    private static final int BATCH_USER_LIMIT = 100;
+
     /**
-     * 获取用户基础信息（含标签）
+     * 获取用户基础信息（含标签、昵称、头像）。
+     * <p>与批量入口共用同一装配口径；未命中仍抛 {@code USER_NOT_FOUND}（错误码与语义不变）。
      */
     public UserBasicInfo getUserBasicInfo(String userId) {
-        User user = userRepository.findByUserId(userId)
-                .orElseThrow(() -> new BusinessException(CiamErrorCode.USER_NOT_FOUND));
+        List<UserBasicInfo> infos = getUserBasicInfos(List.of(userId));
+        if (infos.isEmpty()) {
+            throw new BusinessException(CiamErrorCode.USER_NOT_FOUND);
+        }
+        return infos.get(0);
+    }
 
-        List<String> tags = tagRepository.findByUserId(userId).stream()
-                .filter(t -> t.getTagStatus() == 1)
+    /**
+     * 批量获取用户基础信息（SEC-CIAM-DSN-CR-011 §16.4、§16.6）。
+     * <p>去重保序、忽略空白元素、去重后上限 100（超出 {@code 701001}，不截断）；
+     * 空集合直接返回空列表且不查库；不存在的用户静默缺省；单次 IN 查询（用户/资料/标签各一条 SQL），禁止 N+1。
+     *
+     * @param userIds 待查询的用户业务唯一标识集合，可为 null
+     * @return 按入参去重后首次出现顺序排列的用户基础信息，无命中返回空列表
+     */
+    public List<UserBasicInfo> getUserBasicInfos(List<String> userIds) {
+        List<String> ids = normalizeUserIds(userIds);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<String, UserProfile> profiles = profileRepository.findByUserIds(ids).stream()
+                .collect(Collectors.toMap(UserProfile::getUserId, Function.identity(), (first, second) -> first));
+        Map<String, List<UserTag>> tags = tagRepository.findByUserIds(ids).stream()
+                .collect(Collectors.groupingBy(UserTag::getUserId));
+        Map<String, User> users = userRepository.findByUserIds(ids).stream()
+                .collect(Collectors.toMap(User::getUserId, Function.identity(), (first, second) -> first));
+        return ids.stream()
+                .filter(users::containsKey)
+                .map(id -> assemble(users.get(id), profiles.get(id), tags.get(id)))
+                .toList();
+    }
+
+    /**
+     * 入参规范化：去 null、trim、去空白、去重保序、上限校验（不截断）。
+     */
+    private List<String> normalizeUserIds(List<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String raw : userIds) {
+            if (raw == null) {
+                continue;
+            }
+            String value = raw.trim();
+            if (value.isEmpty() || !normalized.add(value)) {
+                continue;
+            }
+            if (normalized.size() > BATCH_USER_LIMIT) {
+                throw new BusinessException(CiamErrorCode.INVALID_PARAM);
+            }
+        }
+        return List.copyOf(normalized);
+    }
+
+    /**
+     * 唯一字段口径来源：单条与批量共用（SEC-CIAM-DSN-CR-011 §16.4）。
+     */
+    private UserBasicInfo assemble(User user, UserProfile profile, List<UserTag> userTags) {
+        List<String> tagCodes = userTags == null ? List.of() : userTags.stream()
+                .filter(t -> t.getTagStatus() != null && t.getTagStatus() == 1)
                 .map(UserTag::getTagCode)
                 .toList();
-
         return UserBasicInfo.builder()
                 .userId(user.getUserId())
                 .userStatus(user.getUserStatus())
-                .tags(tags)
+                .nickname(profile == null ? null : profile.getNickname())
+                .avatarUrl(profile == null ? null : profile.getAvatarUrl())
+                .tags(tagCodes)
                 .build();
     }
 

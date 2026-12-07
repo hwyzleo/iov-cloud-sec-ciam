@@ -1,0 +1,144 @@
+package net.hwyz.iov.cloud.sec.ciam.service.adapter.web;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
+import net.hwyz.iov.cloud.framework.web.handler.GlobalExceptionHandler;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserBasicInfo;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.service.ServiceUserController;
+import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountQueryAppService;
+import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 服务接口 — 用户基础信息测试（SEC-CIAM-DSN-CR-011 §16.8 TC011-08/TC011-09）。
+ * <p>
+ * 覆盖：批量返回裸列表（无信封）、字段集恰为 5 个、请求体为 null 报 701001、
+ * 既有单条接口路径与响应结构不变（回归）。
+ */
+class ServiceUserControllerTest {
+
+    private AccountQueryAppService accountQueryAppService;
+    private MockMvc mockMvc;
+    private ServiceUserController controller;
+    private ObjectMapper objectMapper;
+
+    @BeforeEach
+    void setUp() {
+        accountQueryAppService = mock(AccountQueryAppService.class);
+        controller = new ServiceUserController(accountQueryAppService);
+
+        objectMapper = new ObjectMapper();
+        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    private UserBasicInfo stubInfo() {
+        return UserBasicInfo.builder()
+                .userId("U-1")
+                .userStatus(1)
+                .nickname("昵称")
+                .avatarUrl("https://cdn/avatar-1.png")
+                .tags(List.of("owner_verified"))
+                .build();
+    }
+
+    @Test
+    @DisplayName("TC011-08 批量返回裸 List JSON（无 code/data 信封），字段集恰为 5 个")
+    void batchReturnsRawList() throws Exception {
+        when(accountQueryAppService.getUserBasicInfos(List.of("U-1", "U-2")))
+                .thenReturn(List.of(stubInfo()));
+
+        String content = mockMvc.perform(post("/api/service/user/v1/user/infos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userIds\":[\"U-1\",\"U-2\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$[0].userId").value("U-1"))
+                .andExpect(jsonPath("$[0].nickname").value("昵称"))
+                .andExpect(jsonPath("$[0].avatarUrl").value("https://cdn/avatar-1.png"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        List<Map<String, Object>> body = objectMapper.readValue(content,
+                objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
+        assertEquals(Set.of("userId", "userStatus", "nickname", "avatarUrl", "tags"), body.get(0).keySet());
+        verify(accountQueryAppService).getUserBasicInfos(List.of("U-1", "U-2"));
+    }
+
+    @Test
+    @DisplayName("TC011-08 空结果返回空数组而非 null")
+    void batchEmptyResultReturnsEmptyArray() throws Exception {
+        when(accountQueryAppService.getUserBasicInfos(any())).thenReturn(List.of());
+
+        mockMvc.perform(post("/api/service/user/v1/user/infos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userIds\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("TC011-08 请求体为 null 属非法入参（701001），不进入应用层")
+    void nullRequestBodyRejected() {
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> controller.getUserInfos(null));
+
+        assertEquals(CiamErrorCode.INVALID_PARAM.getCode(), exception.getErrorCode().getCode());
+        verifyNoInteractions(accountQueryAppService);
+    }
+
+    @Test
+    @DisplayName("TC011-09 既有 GET /user/info 路径与响应结构不变（含增量 nickname/avatarUrl）")
+    void singleQueryRegression() throws Exception {
+        when(accountQueryAppService.getUserBasicInfo("U-1")).thenReturn(stubInfo());
+
+        mockMvc.perform(get("/api/service/user/v1/user/info").param("userId", "U-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("U-1"))
+                .andExpect(jsonPath("$.userStatus").value(1))
+                .andExpect(jsonPath("$.nickname").value("昵称"))
+                .andExpect(jsonPath("$.avatarUrl").value("https://cdn/avatar-1.png"))
+                .andExpect(jsonPath("$.tags[0]").value("owner_verified"))
+                .andExpect(jsonPath("$.code").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("TC011-09 单条未命中仍返回 USER_NOT_FOUND（错误语义不变）")
+    void singleQueryNotFoundUnchanged() throws Exception {
+        when(accountQueryAppService.getUserBasicInfo("ghost"))
+                .thenThrow(new BusinessException(CiamErrorCode.USER_NOT_FOUND));
+
+        mockMvc.perform(get("/api/service/user/v1/user/info").param("userId", "ghost"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value(CiamErrorCode.USER_NOT_FOUND.getCode()));
+    }
+}

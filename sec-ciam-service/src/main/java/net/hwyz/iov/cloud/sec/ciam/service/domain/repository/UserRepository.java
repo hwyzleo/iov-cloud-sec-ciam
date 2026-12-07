@@ -3,6 +3,7 @@ package net.hwyz.iov.cloud.sec.ciam.service.domain.repository;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.User;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.UserSearchCriteria;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +14,15 @@ public interface UserRepository {
 
     /** 根据业务 ID 查询用户 */
     Optional<User> findByUserId(String userId);
+
+    /**
+     * 根据业务 ID 集合批量查询用户（SEC-CIAM-DSN-CR-011 §16.5）。
+     * <p>单次 {@code IN} 查询；空集合短路返回空列表，不生成 {@code IN ()}；不过滤 {@code user_status}。
+     *
+     * @param userIds 已去重的用户业务唯一标识集合
+     * @return 命中的用户列表，无命中返回空列表
+     */
+    List<User> findByUserIds(Collection<String> userIds);
 
     /**
      * 检索用户列表（支持多表条件过滤）

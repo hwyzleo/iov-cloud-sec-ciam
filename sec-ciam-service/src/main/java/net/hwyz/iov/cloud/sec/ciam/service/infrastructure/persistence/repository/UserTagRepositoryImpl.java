@@ -10,6 +10,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.mapper.Cia
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.po.UserTagPo;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -36,6 +37,20 @@ public class UserTagRepositoryImpl implements UserTagRepository {
                 new LambdaQueryWrapper<UserTagPo>()
                         .eq(UserTagPo::getUserId, userId)
                         .eq(UserTagPo::getRowValid, 1))
+                .stream()
+                .map(UserTagPoConverter.INSTANCE::toDomain)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<UserTag> findByUserIds(Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        return mapper.selectList(
+                        new LambdaQueryWrapper<UserTagPo>()
+                                .in(UserTagPo::getUserId, userIds)
+                                .eq(UserTagPo::getRowValid, 1))
                 .stream()
                 .map(UserTagPoConverter.INSTANCE::toDomain)
                 .collect(Collectors.toList());

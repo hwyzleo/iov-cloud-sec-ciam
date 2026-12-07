@@ -1,13 +1,23 @@
 package net.hwyz.iov.cloud.sec.ciam.api.fallback;
 
 import lombok.extern.slf4j.Slf4j;
-import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.sec.ciam.api.service.CiamUserService;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserBasicInfo;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserInfoBatchRequest;
 import org.springframework.cloud.openfeign.FallbackFactory;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * CiamUserService 降级工厂。
+ * <p>
+ * 降级语义（SEC-CIAM-DSN-CR-011 §16.3）：单条与批量均返回 {@code null}，
+ * {@code null} 表示 CIAM 不可用，调用方按空处理；批量降级**返回 null 而非空列表**，
+ * 避免"查到 0 条"与"服务不可用"在业务上被混淆。
+ * <p>
+ * 生效前提：消费方须开启 {@code spring.cloud.openfeign.circuitbreaker.enabled=true}
+ * 并引入 circuitbreaker starter，否则 fallbackFactory 不生效、Feign 直接抛异常。
  */
 @Slf4j
 @Component
@@ -16,6 +26,17 @@ public class CiamUserServiceFallbackFactory implements FallbackFactory<CiamUserS
     @Override
     public CiamUserService create(Throwable cause) {
         log.warn("[CIAM] CiamUserService 调用失败，进入降级: {}", cause.getMessage());
-        return userId -> null;
+        return new CiamUserService() {
+
+            @Override
+            public UserBasicInfo getUserInfo(String userId) {
+                return null;
+            }
+
+            @Override
+            public List<UserBasicInfo> getUserInfos(UserInfoBatchRequest request) {
+                return null;
+            }
+        };
     }
 }

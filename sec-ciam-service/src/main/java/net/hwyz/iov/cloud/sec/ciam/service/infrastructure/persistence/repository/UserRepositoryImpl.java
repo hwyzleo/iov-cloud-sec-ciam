@@ -11,6 +11,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.mapper.Cia
 import net.hwyz.iov.cloud.sec.ciam.service.infrastructure.persistence.po.UserPo;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,6 +29,18 @@ public class UserRepositoryImpl implements UserRepository {
                         .eq(UserPo::getUserId, userId)
                         .eq(UserPo::getRowValid, 1));
         return Optional.ofNullable(userPoConverter.toDomain(po));
+    }
+
+    @Override
+    public List<User> findByUserIds(Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        List<UserPo> pos = mapper.selectList(
+                new LambdaQueryWrapper<UserPo>()
+                        .in(UserPo::getUserId, userIds)
+                        .eq(UserPo::getRowValid, 1));
+        return pos.stream().map(userPoConverter::toDomain).toList();
     }
 
     @Override
