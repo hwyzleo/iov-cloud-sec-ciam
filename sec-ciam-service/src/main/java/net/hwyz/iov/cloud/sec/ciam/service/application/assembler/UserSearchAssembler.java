@@ -23,6 +23,7 @@ public class UserSearchAssembler {
                 .createTime(convertTime(dto.getCreateTime()))
                 .nickname(dto.getNickname())
                 .gender(dto.getGender())
+                .avatarUrl(dto.getAvatarUrl())
                 .identityType(dto.getIdentityType())
                 .identityValue(dto.getIdentityValue())
                 .build();

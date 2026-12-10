@@ -20,6 +20,7 @@ public class UserSearchDto {
     private OffsetDateTime createTime;
     private String nickname;
     private Integer gender;
+    private String avatarUrl;
     private String identityType;
     private String identityValue;
 }

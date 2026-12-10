@@ -51,6 +51,27 @@ public class UserProfileRepositoryImpl implements UserProfileRepository {
     }
 
     @Override
+    public Optional<UserProfile> findByNickname(String nickname) {
+        if (nickname == null || nickname.isBlank()) {
+            return Optional.empty();
+        }
+        UserProfilePo po = mapper.selectOne(
+                new LambdaQueryWrapper<UserProfilePo>()
+                        .eq(UserProfilePo::getNickname, nickname)
+                        .eq(UserProfilePo::getRowValid, 1));
+        return Optional.ofNullable(userProfilePoConverter.toDomain(po));
+    }
+
+    @Override
+    public int updateNicknameByUserId(String userId, String nickname) {
+        return mapper.update(null,
+                new LambdaUpdateWrapper<UserProfilePo>()
+                        .set(UserProfilePo::getNickname, nickname)
+                        .eq(UserProfilePo::getUserId, userId)
+                        .eq(UserProfilePo::getRowValid, 1));
+    }
+
+    @Override
     public int insert(UserProfile entity) {
         return mapper.insert(userProfilePoConverter.toPo(entity));
     }

@@ -15,6 +15,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.common.util.UserIdGenerator;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.UserProfile;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserProfileRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -88,7 +89,9 @@ public class UserProfileAppService {
                 .orElseThrow(() -> new BusinessException(CiamErrorCode.PROFILE_NOT_FOUND));
 
         if (nickname != null) {
-            profile.setNickname(nickname);
+            // SEC-CIAM-DSN-CR-012 §17.4：昵称 trim 后为空按 null，非空按 trim 值；全局唯一由 V17 索引兜底
+            String normalized = nickname.trim();
+            profile.setNickname(normalized.isEmpty() ? null : normalized);
         }
         if (gender != null) {
             profile.setGender(gender);
@@ -103,7 +106,19 @@ public class UserProfileAppService {
             profile.setRegionName(regionName);
         }
 
-        profileRepository.updateByProfileId(profile);
+        try {
+            profileRepository.updateByProfileId(profile);
+        } catch (DuplicateKeyException e) {
+            String message = e.getMessage();
+            if (message != null && message.contains("uk_nickname_valid")) {
+                throw new BusinessException(CiamErrorCode.NICKNAME_DUPLICATED);
+            }
+            throw e;
+        }
+        if (nickname != null && profile.getNickname() == null) {
+            // 通用更新忽略 null 字段，清空昵称需显式写 NULL
+            profileRepository.updateNicknameByUserId(userId, null);
+        }
 
         logAudit(userId, AuditEventType.PROFILE_UPDATE, true);
         log.info("用户资料更新: userId={}", userId);

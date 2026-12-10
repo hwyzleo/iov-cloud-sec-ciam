@@ -124,6 +124,7 @@ CREATE TABLE `ciam_user_profile` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_profile_id` (`profile_id`),
   UNIQUE KEY `uk_user_profile_valid` (`user_id`, `row_valid`),
+  UNIQUE KEY `uk_nickname_valid` (`nickname`, `row_valid`),
   KEY `idx_region_code` (`region_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户资料扩展表';
 

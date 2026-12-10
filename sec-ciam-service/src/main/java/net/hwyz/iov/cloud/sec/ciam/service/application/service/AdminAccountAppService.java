@@ -19,6 +19,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserCredentialRepos
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserIdentityRepository;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserProfileRepository;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.UserRepository;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +42,21 @@ public class AdminAccountAppService {
     private final FieldEncryptor fieldEncryptor;
     private final DevicePushAppService devicePushAppService;
 
+    /** 昵称唯一索引名，用于识别 DB 兜底冲突（SEC-CIAM-DSN-CR-012 §17.3） */
+    private static final String NICKNAME_UNIQUE_INDEX = "uk_nickname_valid";
+
+    /**
+     * 校验账号存在（SEC-CIAM-DSN-CR-012 §17.6）。
+     * <p>供 MPT 头像上传端点做目标账号存在性校验，使控制器不直接访问仓储层。
+     *
+     * @param userId 用户业务唯一标识
+     * @throws BusinessException 账号不存在时抛 {@code 701101 USER_NOT_FOUND}
+     */
+    public void requireUserExists(String userId) {
+        userRepository.findByUserId(userId)
+                .orElseThrow(() -> new BusinessException(CiamErrorCode.USER_NOT_FOUND));
+    }
+
     /**
      * 创建账号。
      *
@@ -62,8 +78,12 @@ public class AdminAccountAppService {
         Optional<UserIdentity> existing = identityRepository.findByTypeAndValue(
                 identityType, identityValue);
         if (existing.isPresent()) {
-            throw new BusinessException(CiamErrorCode.INVALID_PARAM, identityType + "已存在");
+            throw new BusinessException(CiamErrorCode.IDENTITY_CONFLICT);
         }
+
+        // SEC-CIAM-DSN-CR-012 §17.4：昵称规范化后做全局唯一校验（应用层第一道）
+        String normalizedNickname = normalizeNickname(nickname);
+        ensureNicknameAvailable(normalizedNickname, null);
 
         if (registerSource == null || registerSource.isEmpty()) {
             registerSource = "MOBILE".equalsIgnoreCase(identityType)
@@ -94,10 +114,14 @@ public class AdminAccountAppService {
         UserProfile profile = UserProfile.builder()
                 .profileId(UserIdGenerator.generate())
                 .userId(userId)
-                .nickname(nickname)
+                .nickname(normalizedNickname)
                 .gender(gender)
                 .build();
-        profileRepository.insert(profile);
+        try {
+            profileRepository.insert(profile);
+        } catch (DuplicateKeyException e) {
+            throw translateNicknameDuplicate(e);
+        }
 
         log.info("管理员创建账号: userId={}, identityType={}, identityValue={}, adminId={}",
                 userId, identityType, identityValue, adminId);
@@ -126,7 +150,7 @@ public class AdminAccountAppService {
             Optional<UserIdentity> existingIdentity = identityRepository.findByTypeAndValue(
                     identityType, identityValue);
             if (existingIdentity.isPresent() && !existingIdentity.get().getUserId().equals(userId)) {
-                throw new BusinessException(CiamErrorCode.INVALID_PARAM, identityType + "已被其他用户使用");
+                throw new BusinessException(CiamErrorCode.IDENTITY_CONFLICT);
             }
             String hashedValue = FieldEncryptor.hash(identityValue);
             String encryptedValue = fieldEncryptor.encrypt(identityValue);
@@ -136,13 +160,20 @@ public class AdminAccountAppService {
         Optional<UserProfile> profileOpt = profileRepository.findByUserId(userId);
         if (profileOpt.isPresent()) {
             UserProfile profile = profileOpt.get();
-            if (nickname != null) {
-                profile.setNickname(nickname);
-            }
             if (gender != null) {
                 profile.setGender(gender);
+                profileRepository.updateByUserId(profile);
             }
-            profileRepository.updateByUserId(profile);
+            if (nickname != null) {
+                // SEC-CIAM-DSN-CR-012 §17.4：空白昵称按 null 存储（可清空），非空 trim 后校验并入库
+                String normalizedNickname = normalizeNickname(nickname);
+                ensureNicknameAvailable(normalizedNickname, userId);
+                try {
+                    profileRepository.updateNicknameByUserId(userId, normalizedNickname);
+                } catch (DuplicateKeyException e) {
+                    throw translateNicknameDuplicate(e);
+                }
+            }
         }
 
         log.info("管理员更新账号: userId={}, adminId={}", userId, adminId);
@@ -187,6 +218,41 @@ public class AdminAccountAppService {
             userRepository.physicalDeleteByUserId(userId);
             log.info("管理员删除账号: userId={}, adminId={}", userId, adminId);
         }
+    }
+
+    private String normalizeNickname(String nickname) {
+        if (nickname == null) {
+            return null;
+        }
+        String trimmed = nickname.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /**
+     * 昵称全局唯一校验（SEC-CIAM-DSN-CR-012 §17.4）。
+     *
+     * @param nickname     已规范化的昵称，null 表示无昵称（不参与唯一性）
+     * @param selfUserId   自身用户 ID（更新场景排除自身；新增场景传 null）
+     */
+    private void ensureNicknameAvailable(String nickname, String selfUserId) {
+        if (nickname == null) {
+            return;
+        }
+        Optional<UserProfile> occupied = profileRepository.findByNickname(nickname);
+        if (occupied.isPresent() && (selfUserId == null || !selfUserId.equals(occupied.get().getUserId()))) {
+            throw new BusinessException(CiamErrorCode.NICKNAME_DUPLICATED);
+        }
+    }
+
+    /**
+     * 将昵称唯一索引冲突转换为 {@code 701344}，其他唯一键冲突原样抛出。
+     */
+    private RuntimeException translateNicknameDuplicate(DuplicateKeyException e) {
+        String message = e.getMessage();
+        if (message != null && message.contains(NICKNAME_UNIQUE_INDEX)) {
+            return new BusinessException(CiamErrorCode.NICKNAME_DUPLICATED);
+        }
+        return e;
     }
 
     private void logAudit(String userId, AuditEventType eventType, boolean success, String operator) {

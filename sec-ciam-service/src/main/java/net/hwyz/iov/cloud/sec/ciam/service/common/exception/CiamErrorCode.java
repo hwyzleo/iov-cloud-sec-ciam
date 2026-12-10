@@ -105,6 +105,9 @@ public enum CiamErrorCode implements ErrorCode {
     APP_KEY_KMS_UNAVAILABLE("701342", "密钥托管服务不可用"),
     APP_KEY_ALREADY_ACTIVE("701343", "AppKey 已存在，请使用轮换"),
 
+    // ---- MPT 账号写入与昵称唯一（SEC-CIAM-DSN-CR-012 §17.8）----
+    NICKNAME_DUPLICATED("701344", "昵称已被使用"),
+
     // ---- 绑定与合并 ----
     UNBIND_LAST_IDENTITY("701401", "不能解绑最后一种登录方式"),
     MERGE_REQUEST_PENDING("701402", "存在待处理的合并申请"),

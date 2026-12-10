@@ -98,8 +98,31 @@ class UserProfileAppServiceTest {
         }
 
         @Test
-        void logsAuditEventOnUpdate() {
+        void trimsNicknameAndStoresNullForBlank() {
             when(profileRepository.findByUserId(USER_ID)).thenReturn(Optional.of(stubProfile()));
+
+            service.updateProfile(USER_ID, "   ", null, null, null, null);
+
+            ArgumentCaptor<UserProfile> captor = ArgumentCaptor.forClass(UserProfile.class);
+            verify(profileRepository).updateByProfileId(captor.capture());
+            assertNull(captor.getValue().getNickname(), "空白昵称按 null 存储（SEC-CIAM-DSN-CR-012 FR-012-05）");
+            verify(profileRepository).updateNicknameByUserId(USER_ID, null);
+        }
+
+        @Test
+        void translatesNicknameUniqueIndexConflict() {
+            when(profileRepository.findByUserId(USER_ID)).thenReturn(Optional.of(stubProfile()));
+            when(profileRepository.updateByProfileId(any()))
+                    .thenThrow(new org.springframework.dao.DuplicateKeyException(
+                            "Duplicate entry 'x-1' for key 'ciam_user_profile.uk_nickname_valid'"));
+
+            BusinessException ex = assertThrows(BusinessException.class,
+                    () -> service.updateProfile(USER_ID, "新昵称", null, null, null, null));
+            assertEquals(CiamErrorCode.NICKNAME_DUPLICATED, ex.getErrorCode());
+        }
+
+        @Test
+        void logsAuditEventOnUpdate() {            when(profileRepository.findByUserId(USER_ID)).thenReturn(Optional.of(stubProfile()));
 
             service.updateProfile(USER_ID, "新昵称", null, null, null, null);
 

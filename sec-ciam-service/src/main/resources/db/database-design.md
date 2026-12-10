@@ -295,6 +295,7 @@
 | `PRIMARY` | 主键 | `(id)` |
 | `uk_profile_id` | 唯一索引 | `(profile_id)` |
 | `uk_user_profile_valid` | 唯一索引 | `(user_id, row_valid)` |
+| `uk_nickname_valid` | 唯一索引 | `(nickname, row_valid)`（V17，SEC-CIAM-DSN-CR-012）：`row_valid=1` 的活跃昵称全局唯一；`nickname` 为 `NULL` 不参与唯一冲突 |
 | `idx_region_code` | 普通索引 | `(region_code)` |
 
 ---
@@ -1184,6 +1185,27 @@
 - 命中 `uk_active_app` 冲突即视为“已存在 AppKey”，不产生第二个活跃 Secret。
 - 轮换使用 `status=ACTIVE AND secret_version=?` 条件更新，影响 0 行表示并发/状态不允许，不覆盖他人 Secret。
 - 应用回滚保留表与已签发状态，不回滚清空密文，不恢复已吊销/已轮换 Secret。
+
+---
+
+### 22. SEC-CIAM-DSN-CR-012 增量（MPT 账号写入与昵称唯一）
+
+用途：MPT 后台恢复账号新增/修改/删除并支持头像上传，昵称需全局唯一，避免批量维护产生重复昵称。
+
+迁移：`V17__alter_user_profile_add_nickname_unique.sql`（仅新增索引，不改列、不改 V1～V16）。
+
+`ciam_user_profile` 新增索引：
+
+| 索引名 | 类型 | 字段 | 说明 |
+|--------|------|------|------|
+| `uk_nickname_valid` | 唯一索引 | `(nickname, row_valid)` | `row_valid=1` 的活跃昵称全局唯一 |
+
+约束与实现要点：
+- `nickname` 可空，MySQL 唯一索引对 `NULL` 不参与冲突，多个无昵称账号不受影响；空白昵称统一按 `NULL` 存储。
+- 应用层校验为第一道（新增命中即拒、更新排除自身），DB 唯一索引为并发兜底，冲突统一映射 `701344 NICKNAME_DUPLICATED`。
+- 迁移前置：存量 `row_valid=1` 的 `nickname` 不得重复，重复则迁移失败，须人工核对/去重后重跑；不自动清理历史重复昵称。
+- `(nickname, row_valid)` 对同一昵称的软删除行（`row_valid=0`）最多一条，属已知可接受边界（SEC-CIAM-REQ-CR-012 R-012-02）；本 CR 删除为物理删除，昵称随之释放。
+- 应用回滚保留索引与历史昵称/头像事实，不常规 `DROP INDEX`，不清空已写入数据。
 
 ## 附录：标志位汇总
 

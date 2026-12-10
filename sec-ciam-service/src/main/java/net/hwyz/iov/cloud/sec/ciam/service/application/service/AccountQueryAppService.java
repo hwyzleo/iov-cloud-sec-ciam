@@ -155,10 +155,12 @@ public class AccountQueryAppService {
 
         String nickname = null;
         Integer gender = null;
+        String avatarUrl = null;
         Optional<UserProfile> profileOpt = profileRepository.findByUserId(userId);
         if (profileOpt.isPresent()) {
             nickname = profileOpt.get().getNickname();
             gender = profileOpt.get().getGender();
+            avatarUrl = profileOpt.get().getAvatarUrl();
         }
 
         log.info("查询用户详情: userId={}", userId);
@@ -173,6 +175,7 @@ public class AccountQueryAppService {
                 user.getDescription(),
                 nickname,
                 gender,
+                avatarUrl,
                 identityType,
                 identityValue
         );
@@ -222,6 +225,7 @@ public class AccountQueryAppService {
             profileRepository.findByUserId(user.getUserId()).ifPresent(profile -> {
                 dto.setNickname(profile.getNickname());
                 dto.setGender(profile.getGender());
+                dto.setAvatarUrl(profile.getAvatarUrl());
             });
             return dto;
         });
@@ -266,6 +270,7 @@ public class AccountQueryAppService {
             String description,
             String nickname,
             Integer gender,
+            String avatarUrl,
             String identityType,
             String identityValue
     ) {

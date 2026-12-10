@@ -29,6 +29,8 @@ public class UserSearchResponse {
 
     private Integer gender;
 
+    private String avatarUrl;
+
     private String identityType;
 
     private String identityValue;

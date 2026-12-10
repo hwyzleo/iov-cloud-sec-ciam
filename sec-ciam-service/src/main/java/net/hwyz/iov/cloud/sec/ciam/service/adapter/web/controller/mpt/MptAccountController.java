@@ -2,12 +2,23 @@ package net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.validation.Valid;
 import net.hwyz.iov.cloud.framework.common.bean.ApiResponse;
 import net.hwyz.iov.cloud.framework.common.bean.PageResult;
+import net.hwyz.iov.cloud.framework.security.annotation.RequiresPermissions;
+import net.hwyz.iov.cloud.framework.web.context.SecurityContextHolder;
 import net.hwyz.iov.cloud.framework.web.controller.BaseController;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mobile.vo.AvatarResultVo;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mobile.vo.AvatarUploadRequest;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mobile.vo.AvatarUploadVo;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.CreateAccountRequest;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.DeleteAccountRequest;
+import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.mpt.vo.UpdateAccountRequest;
+import net.hwyz.iov.cloud.sec.ciam.service.application.assembler.AvatarAssembler;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountBindingAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountLifecycleAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AdminAccountAppService;
+import net.hwyz.iov.cloud.sec.ciam.service.application.service.AvatarUploadAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountQueryAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.StatisticsAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.application.dto.DeactivationRequestDto;
@@ -42,7 +53,83 @@ public class MptAccountController extends BaseController {
     private final AccountBindingAppService accountBindingAppService;
     private final StatisticsAppService statisticsAppService;
     private final AdminAccountAppService adminAccountAppService;
+    private final AvatarUploadAppService avatarUploadAppService;
     private final UserSearchAssembler userSearchAssembler;
+
+    // ---- 账号写入（SEC-CIAM-DSN-CR-012 §17.2，恢复历史接口并加权限点）----
+
+    /** 创建账号，返回 userId */
+    @RequiresPermissions("user:account:create")
+    @PostMapping("/accounts")
+    public ApiResponse<String> createAccount(@RequestBody @Valid CreateAccountRequest request) {
+        String identityValue = isMobileIdentity(request.getIdentityType())
+                ? request.getMobile()
+                : request.getEmail();
+        String userId = adminAccountAppService.createAccount(
+                request.getIdentityType(),
+                identityValue,
+                request.getPassword(),
+                request.getNickname(),
+                request.getGender(),
+                request.getRegisterSource(),
+                request.getEnabled(),
+                request.getRemark(),
+                SecurityContextHolder.getUserName());
+        return ApiResponse.ok(userId);
+    }
+
+    /** 更新账号 */
+    @RequiresPermissions("user:account:update")
+    @PutMapping("/accounts")
+    public ApiResponse<Void> updateAccount(@RequestBody @Valid UpdateAccountRequest request) {
+        String identityValue = request.getIdentityType() != null && isMobileIdentity(request.getIdentityType())
+                ? request.getMobile()
+                : request.getEmail();
+        adminAccountAppService.updateAccount(
+                request.getUserId(),
+                request.getIdentityType(),
+                identityValue,
+                request.getNickname(),
+                request.getGender(),
+                request.getEnabled(),
+                request.getRemark(),
+                SecurityContextHolder.getUserName());
+        return ApiResponse.ok();
+    }
+
+    /** 删除账号（幂等，物理删除，同时清理推送端点） */
+    @RequiresPermissions("user:account:delete")
+    @DeleteMapping("/accounts")
+    public ApiResponse<Void> deleteAccount(@RequestBody @Valid DeleteAccountRequest request) {
+        adminAccountAppService.deleteAccounts(request.getUserId(), SecurityContextHolder.getUserName());
+        return ApiResponse.ok();
+    }
+
+    // ---- 头像上传（SEC-CIAM-DSN-CR-012 §17.2，复用 CR-004 三段式）----
+
+    /** 申请头像上传（目标账号必须已存在），返回预签名参数 */
+    @RequiresPermissions("user:account:avatar:upload")
+    @PostMapping("/accounts/{userId}/avatar/upload")
+    public ApiResponse<AvatarUploadVo> requestAvatarUpload(@PathVariable("userId") String userId,
+                                                           @RequestBody @Valid AvatarUploadRequest request) {
+        adminAccountAppService.requireUserExists(userId);
+        return ApiResponse.ok(AvatarAssembler.toVo(avatarUploadAppService.requestUpload(
+                userId, request.getOriginalFilename(), request.getContentType(), request.getSize())));
+    }
+
+    /** 确认头像上传，成功后写回 avatar_url */
+    @RequiresPermissions("user:account:avatar:upload")
+    @PostMapping("/accounts/{userId}/avatar/{uploadId}/complete")
+    public ApiResponse<AvatarResultVo> completeAvatarUpload(@PathVariable("userId") String userId,
+                                                            @PathVariable("uploadId") String uploadId) {
+        adminAccountAppService.requireUserExists(userId);
+        return ApiResponse.ok(AvatarAssembler.toVo(avatarUploadAppService.completeUpload(userId, uploadId)));
+    }
+
+    /** 身份类型按域标签值（{@code mobile}/{@code email}）判定，大小写不敏感 */
+    private static boolean isMobileIdentity(String identityType) {
+        return "mobile".equalsIgnoreCase(identityType);
+    }
 
     // ---- 用户查询 ----
 
