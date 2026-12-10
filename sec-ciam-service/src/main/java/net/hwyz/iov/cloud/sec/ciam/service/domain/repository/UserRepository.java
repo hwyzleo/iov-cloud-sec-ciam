@@ -1,5 +1,7 @@
 package net.hwyz.iov.cloud.sec.ciam.service.domain.repository;
 
+import net.hwyz.iov.cloud.framework.common.bean.PageResult;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserSearchItem;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.User;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.UserSearchCriteria;
 
@@ -28,6 +30,18 @@ public interface UserRepository {
      * 检索用户列表（支持多表条件过滤）
      */
     List<User> search(UserSearchCriteria criteria);
+
+    /**
+     * 按昵称模糊检索正常状态用户（SEC-CIAM-DSN-CR-013 §18.3）。
+     * <p>昵称 {@code LIKE '%keyword%'}、仅返回 {@code user_status=ACTIVE(1)}、按 {@code u.id DESC} 稳定排序；
+     * 必须为数据库物理分页（PageHelper 织入 {@code LIMIT}），禁止全量拉取后内存分页。
+     *
+     * @param keyword 已规范化的昵称关键词（调用方保证 trim 后长度 1～64）
+     * @param page    页码，从 1 开始
+     * @param size    页大小
+     * @return 分页结果；无命中时 {@code total=0} 且 {@code items} 为空列表（非 null）
+     */
+    PageResult<UserSearchItem> searchByNickname(String keyword, int page, int size);
 
     /** 根据用户状态查询列表 */
     List<User> findByUserStatus(int userStatus);

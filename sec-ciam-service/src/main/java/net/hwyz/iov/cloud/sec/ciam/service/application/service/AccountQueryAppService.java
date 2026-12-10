@@ -2,6 +2,7 @@ package net.hwyz.iov.cloud.sec.ciam.service.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.hwyz.iov.cloud.framework.common.bean.PageResult;
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.framework.common.util.DateTimeUtil;
 import net.hwyz.iov.cloud.framework.web.util.PageUtil;
@@ -17,6 +18,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
 import net.hwyz.iov.cloud.sec.ciam.service.common.security.FieldEncryptor;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.IdentityType;
 import net.hwyz.iov.cloud.sec.ciam.api.vo.UserBasicInfo;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserSearchItem;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.*;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.repository.*;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.search.SearchResult;
@@ -55,6 +57,12 @@ public class AccountQueryAppService {
     /** 批量查询去重后上限（SEC-CIAM-DSN-CR-011 §16.5，超出不截断） */
     private static final int BATCH_USER_LIMIT = 100;
 
+    /** 按昵称检索：关键词 trim 后最大长度（SEC-CIAM-DSN-CR-013 §18.4） */
+    private static final int SEARCH_KEYWORD_MAX_LENGTH = 64;
+
+    /** 按昵称检索：页大小上限（SEC-CIAM-DSN-CR-013 §18.4） */
+    private static final int SEARCH_PAGE_SIZE_MAX = 50;
+
     /**
      * 获取用户基础信息（含标签、昵称、头像）。
      * <p>与批量入口共用同一装配口径；未命中仍抛 {@code USER_NOT_FOUND}（错误码与语义不变）。
@@ -90,6 +98,48 @@ public class AccountQueryAppService {
                 .filter(users::containsKey)
                 .map(id -> assemble(users.get(id), profiles.get(id), tags.get(id)))
                 .toList();
+    }
+
+    /**
+     * 按昵称检索用户（SEC-CIAM-DSN-CR-013 §18.4）。
+     * <p>参数口径：{@code keyword} 必填，{@code trim()} 后长度 ∈ [1, 64]；{@code page ≥ 1}；
+     * {@code size ∈ [1, 50]}；任一非法返回 {@code 701001}，且不进入仓储（零查库）。
+     * <p>语义：仅返回 {@code ACTIVE} 用户，按 {@code id DESC} 稳定排序，物理分页；
+     * 合法关键词无匹配返回 {@code total=0}、空 {@code items}，不报 {@code USER_NOT_FOUND}。
+     * <p>该接口只读、无副作用、不写审计；技术失败由全局异常处理归为 {@code 701002}。
+     *
+     * @param keyword 昵称关键词（未规范化）
+     * @param page    页码，从 1 开始
+     * @param size    页大小，∈ [1, 50]
+     * @return 分页检索结果，{@code items} 非 null
+     */
+    public PageResult<UserSearchItem> searchUsersByNickname(String keyword, int page, int size) {
+        String normalized = normalizeSearchKeyword(keyword);
+        if (page < 1 || size < 1 || size > SEARCH_PAGE_SIZE_MAX) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM);
+        }
+        PageResult<UserSearchItem> result = userRepository.searchByNickname(normalized, page, size);
+        if (result == null) {
+            return PageResult.empty(page, size);
+        }
+        if (result.getItems() == null) {
+            result.setItems(List.of());
+        }
+        return result;
+    }
+
+    /**
+     * 关键词规范化与校验：null/全空白/超长一律 {@code 701001}；合法时返回 {@code trim()} 后的值。
+     */
+    private static String normalizeSearchKeyword(String keyword) {
+        if (keyword == null) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM);
+        }
+        String normalized = keyword.trim();
+        if (normalized.isEmpty() || normalized.length() > SEARCH_KEYWORD_MAX_LENGTH) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM);
+        }
+        return normalized;
     }
 
     /**

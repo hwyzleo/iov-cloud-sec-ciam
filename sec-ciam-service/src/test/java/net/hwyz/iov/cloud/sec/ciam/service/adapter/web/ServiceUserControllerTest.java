@@ -3,9 +3,11 @@ package net.hwyz.iov.cloud.sec.ciam.service.adapter.web;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import net.hwyz.iov.cloud.framework.common.bean.PageResult;
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.framework.web.handler.GlobalExceptionHandler;
 import net.hwyz.iov.cloud.sec.ciam.api.vo.UserBasicInfo;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserSearchItem;
 import net.hwyz.iov.cloud.sec.ciam.service.adapter.web.controller.service.ServiceUserController;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountQueryAppService;
 import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
@@ -140,5 +142,62 @@ class ServiceUserControllerTest {
         mockMvc.perform(get("/api/service/user/v1/user/info").param("userId", "ghost"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value(CiamErrorCode.USER_NOT_FOUND.getCode()));
+    }
+
+    @Test
+    @DisplayName("TC013-06 GET /user/search 返回裸 PageResult，字段集为 items/total/page/size，条目字段恰为三个")
+    void searchReturnsPagedResultWithMinimalFields() throws Exception {
+        UserSearchItem item = UserSearchItem.builder()
+                .userId("U-1")
+                .nickname("张三")
+                .avatarUrl("https://cdn/a.png")
+                .build();
+        when(accountQueryAppService.searchUsersByNickname("张", 1, 20))
+                .thenReturn(new PageResult<>(List.of(item), 1, 1, 20));
+
+        String content = mockMvc.perform(get("/api/service/user/v1/user/search")
+                        .param("keyword", "张")
+                        .param("page", "1")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].userId").value("U-1"))
+                .andExpect(jsonPath("$.items[0].nickname").value("张三"))
+                .andExpect(jsonPath("$.items[0].avatarUrl").value("https://cdn/a.png"))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        Map<String, Object> body = objectMapper.readValue(content,
+                objectMapper.getTypeFactory().constructMapType(Map.class, String.class, Object.class));
+        assertEquals(Set.of("items", "total", "page", "size"), body.keySet());
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> first = ((List<Map<String, Object>>) body.get("items")).get(0);
+        assertEquals(Set.of("userId", "nickname", "avatarUrl"), first.keySet());
+    }
+
+    @Test
+    @DisplayName("TC013-06 关键词缺失不抛 400，交由应用层返回 701001")
+    void searchMissingKeywordDelegatesWithNull() throws Exception {
+        when(accountQueryAppService.searchUsersByNickname(null, 1, 20))
+                .thenThrow(new BusinessException(CiamErrorCode.INVALID_PARAM));
+
+        mockMvc.perform(get("/api/service/user/v1/user/search"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value(CiamErrorCode.INVALID_PARAM.getCode()));
+    }
+
+    @Test
+    @DisplayName("TC013-06 page/size 缺省为 1/20，全部委派给应用层")
+    void searchUsesDefaultPaging() throws Exception {
+        when(accountQueryAppService.searchUsersByNickname("张", 1, 20))
+                .thenReturn(new PageResult<>(List.of(), 0, 1, 20));
+
+        mockMvc.perform(get("/api/service/user/v1/user/search").param("keyword", "张"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
     }
 }

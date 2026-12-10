@@ -1,7 +1,9 @@
 package net.hwyz.iov.cloud.sec.ciam.service.application;
 
+import net.hwyz.iov.cloud.framework.common.bean.PageResult;
 import net.hwyz.iov.cloud.framework.common.exception.BusinessException;
 import net.hwyz.iov.cloud.sec.ciam.api.vo.UserBasicInfo;
+import net.hwyz.iov.cloud.sec.ciam.api.vo.UserSearchItem;
 import net.hwyz.iov.cloud.sec.ciam.service.application.dto.MergeRequestDto;
 import net.hwyz.iov.cloud.sec.ciam.service.application.dto.UserSearchDto;
 import net.hwyz.iov.cloud.sec.ciam.service.application.service.AccountQueryAppService;
@@ -15,6 +17,7 @@ import net.hwyz.iov.cloud.sec.ciam.service.domain.search.SearchService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -259,5 +262,100 @@ class AccountQueryAppServiceTest {
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.getUserBasicInfo(USER_ID));
         assertEquals(CiamErrorCode.USER_NOT_FOUND.getCode(), exception.getErrorCode().getCode());
+    }
+
+    // ==================== SEC-CIAM-DSN-CR-013 按昵称检索 ====================
+
+    private void assertInvalidParam(Executable call) {
+        BusinessException exception = assertThrows(BusinessException.class, call);
+        assertEquals(CiamErrorCode.INVALID_PARAM.getCode(), exception.getErrorCode().getCode());
+    }
+
+    private PageResult<UserSearchItem> searchPage(List<UserSearchItem> items, long total, int page, int size) {
+        return new PageResult<>(items, total, page, size);
+    }
+
+    @Test
+    @DisplayName("TC013-01 关键词校验：null/空/全空白/超长 → 701001，仓储零调用")
+    void search_rejectsInvalidKeyword() {
+        assertInvalidParam(() -> service.searchUsersByNickname(null, 1, 20));
+        assertInvalidParam(() -> service.searchUsersByNickname("", 1, 20));
+        assertInvalidParam(() -> service.searchUsersByNickname("   \t ", 1, 20));
+        assertInvalidParam(() -> service.searchUsersByNickname("a".repeat(65), 1, 20));
+
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    @DisplayName("TC013-02 分页校验：page=0/size=0/size=51 → 701001；page=1&size=50 通过")
+    void search_rejectsInvalidPaging() {
+        assertInvalidParam(() -> service.searchUsersByNickname("张", 0, 20));
+        assertInvalidParam(() -> service.searchUsersByNickname("张", -1, 20));
+        assertInvalidParam(() -> service.searchUsersByNickname("张", 1, 0));
+        assertInvalidParam(() -> service.searchUsersByNickname("张", 1, 51));
+        verifyNoInteractions(userRepository);
+
+        when(userRepository.searchByNickname("张", 1, 50)).thenReturn(searchPage(List.of(), 0, 1, 50));
+        PageResult<UserSearchItem> result = service.searchUsersByNickname("张", 1, 50);
+        assertEquals(0, result.getTotal());
+        verify(userRepository).searchByNickname("张", 1, 50);
+    }
+
+    @Test
+    @DisplayName("TC013-03 无匹配：合法关键词返回 total=0、空 items，不抛异常")
+    void search_noMatchReturnsEmptyPage() {
+        when(userRepository.searchByNickname("不存在", 2, 20)).thenReturn(searchPage(List.of(), 0, 2, 20));
+
+        PageResult<UserSearchItem> result = service.searchUsersByNickname("  不存在  ", 2, 20);
+
+        assertEquals(0, result.getTotal());
+        assertNotNull(result.getItems());
+        assertTrue(result.getItems().isEmpty());
+        assertEquals(2, result.getPage());
+        assertEquals(20, result.getSize());
+        verify(userRepository).searchByNickname("不存在", 2, 20);
+    }
+
+    @Test
+    @DisplayName("TC013-03 仓储返回 null（异常装配兜底）时返回空分页而非 null")
+    void search_nullRepositoryResultReturnsEmptyPage() {
+        when(userRepository.searchByNickname("张", 1, 20)).thenReturn(null);
+
+        PageResult<UserSearchItem> result = service.searchUsersByNickname("张", 1, 20);
+
+        assertEquals(0, result.getTotal());
+        assertNotNull(result.getItems());
+        assertTrue(result.getItems().isEmpty());
+    }
+
+    @Test
+    @DisplayName("TC013-04 过滤与装配：应用层原样透出仓储结果（ACTIVE 过滤在 SQL 层），字段恰为三个")
+    void search_passesThroughActiveOnlyRows() {
+        UserSearchItem item = UserSearchItem.builder()
+                .userId("u1")
+                .nickname("张三")
+                .avatarUrl("https://cdn/a.png")
+                .build();
+        when(userRepository.searchByNickname("张", 1, 20)).thenReturn(searchPage(List.of(item), 1, 1, 20));
+
+        PageResult<UserSearchItem> result = service.searchUsersByNickname("张", 1, 20);
+
+        assertEquals(1, result.getTotal());
+        assertEquals(List.of(item), result.getItems());
+        assertEquals("u1", result.getItems().get(0).getUserId());
+        assertEquals("张三", result.getItems().get(0).getNickname());
+        assertEquals("https://cdn/a.png", result.getItems().get(0).getAvatarUrl());
+    }
+
+    @Test
+    @DisplayName("TC013-05 装配口径：关键词 trim 后传给仓储，分页元数据原样透出")
+    void search_trimsKeywordAndKeepsPaging() {
+        when(userRepository.searchByNickname("三丰", 3, 5)).thenReturn(searchPage(List.of(), 0, 3, 5));
+
+        PageResult<UserSearchItem> result = service.searchUsersByNickname("  三丰 ", 3, 5);
+
+        assertEquals(3, result.getPage());
+        assertEquals(5, result.getSize());
+        verify(userRepository).searchByNickname("三丰", 3, 5);
     }
 }
