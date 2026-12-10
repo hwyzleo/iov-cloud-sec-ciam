@@ -162,6 +162,21 @@ class MptAccountFlowIT extends MptAccountItBase {
     }
 
     @Test
+    @DisplayName("缺陷修复：MPT 传大写 MOBILE 归一入库，列表/详情不再抛未知标识类型")
+    void createWithUppercaseIdentityTypeIsNormalized() {
+        String nickname = "大写类型-" + RUN_SUFFIX;
+        String createdUserId = adminAccountAppService.createAccount("MOBILE", "136" + RUN_SUFFIX,
+                "Pwd@12345", nickname, 1, null, true, null, ADMIN_ID);
+        createdUserIds.add(createdUserId);
+
+        assertEquals("mobile", accountQueryAppService.queryUser(createdUserId).identityType());
+        List<UserSearchDto> listed = accountQueryAppService.queryUserList(
+                UserQuery.builder().userId(createdUserId).build());
+        assertEquals(1, listed.size());
+        assertEquals("mobile", listed.get(0).getIdentityType());
+    }
+
+    @Test
     @DisplayName("TC012-14 头像上传目标账号不存在 → 701101")
     void avatarUploadRequiresExistingAccount() {
         BusinessException ex = assertThrows(BusinessException.class,

@@ -89,6 +89,51 @@ class AccountQueryAppServiceTest {
     }
 
     @Test
+    @DisplayName("缺陷修复：历史大写 identity_type=MOBILE 不再打挂列表，且归一展示为 mobile")
+    void queryUserList_toleratesLegacyUppercaseIdentityType() {
+        when(userRepository.search(any(UserSearchCriteria.class))).thenReturn(List.of(stubUser()));
+        when(identityRepository.findByUserId(USER_ID)).thenReturn(List.of(
+                UserIdentity.builder().userId(USER_ID).identityType("MOBILE").identityValue("13800000000").build()));
+        when(profileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+
+        List<UserSearchDto> result = service.queryUserList(UserQuery.builder().build());
+
+        assertEquals(1, result.size());
+        assertEquals("mobile", result.get(0).getIdentityType());
+    }
+
+    @Test
+    @DisplayName("缺陷修复：未知标识类型仅跳过展示，不影响列表其余账号")
+    void queryUserList_skipsUnknownIdentityType() {
+        User other = User.builder().userId("user-002").userStatus(UserStatus.ACTIVE.getCode()).build();
+        when(userRepository.search(any(UserSearchCriteria.class))).thenReturn(List.of(stubUser(), other));
+        when(identityRepository.findByUserId(USER_ID)).thenReturn(List.of(
+                UserIdentity.builder().userId(USER_ID).identityType("LEGACY_TYPE").identityValue("x").build()));
+        when(identityRepository.findByUserId("user-002")).thenReturn(List.of(
+                UserIdentity.builder().userId("user-002").identityType("EMAIL").identityValue("a@b.com").build()));
+        when(profileRepository.findByUserId(anyString())).thenReturn(Optional.empty());
+
+        List<UserSearchDto> result = service.queryUserList(UserQuery.builder().build());
+
+        assertEquals(2, result.size());
+        assertNull(result.get(0).getIdentityType());
+        assertEquals("email", result.get(1).getIdentityType());
+    }
+
+    @Test
+    @DisplayName("缺陷修复：详情查询兼容历史大写 identity_type=MOBILE")
+    void queryUser_toleratesLegacyUppercaseIdentityType() {
+        when(userRepository.findByUserId(USER_ID)).thenReturn(Optional.of(stubUser()));
+        when(identityRepository.findByUserId(USER_ID)).thenReturn(List.of(
+                UserIdentity.builder().userId(USER_ID).identityType("MOBILE").identityValue("13800000000").build()));
+        when(profileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+
+        AccountQueryAppService.UserDetail detail = service.queryUser(USER_ID);
+
+        assertEquals("mobile", detail.identityType());
+    }
+
+    @Test
     void queryMergeRequests_successfully() {
         MergeRequest request = MergeRequest.builder().mergeRequestId("m1").build();
         when(mergeRequestRepository.findByReviewStatus(anyInt())).thenReturn(List.of(request));

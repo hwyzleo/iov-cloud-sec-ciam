@@ -118,8 +118,35 @@ public class AccountQueryAppService {
     /**
      * 唯一字段口径来源：单条与批量共用（SEC-CIAM-DSN-CR-011 §16.4）。
      */
-    private UserBasicInfo assemble(User user, UserProfile profile, List<UserTag> userTags) {
-        List<String> tagCodes = userTags == null ? List.of() : userTags.stream()
+    /**
+     * 是否为可展示的帐号（身份）类型（SEC-CIAM-DSN-CR-012 缺陷修复）。
+     * <p>历史脏值（如 MPT 旧前端写入的 {@code MOBILE}/{@code EMAIL}）不得打挂整页列表，
+     * 未知类型仅跳过展示，不抛异常。
+     */
+    private static boolean isAccountIdentityType(String identityType) {
+        return identityType != null
+                && (IdentityType.MOBILE.getCode().equalsIgnoreCase(identityType.trim())
+                || IdentityType.EMAIL.getCode().equalsIgnoreCase(identityType.trim()));
+    }
+
+    /**
+     * 归一帐号（身份）类型为域标签值（大小写不敏感）；未知值原样返回，不做拒绝。
+     */
+    private static String normalizeAccountIdentityType(String identityType) {
+        if (identityType == null) {
+            return null;
+        }
+        String trimmed = identityType.trim();
+        if (IdentityType.MOBILE.getCode().equalsIgnoreCase(trimmed)) {
+            return IdentityType.MOBILE.getCode();
+        }
+        if (IdentityType.EMAIL.getCode().equalsIgnoreCase(trimmed)) {
+            return IdentityType.EMAIL.getCode();
+        }
+        return trimmed;
+    }
+
+    private UserBasicInfo assemble(User user, UserProfile profile, List<UserTag> userTags) {        List<String> tagCodes = userTags == null ? List.of() : userTags.stream()
                 .filter(t -> t.getTagStatus() != null && t.getTagStatus() == 1)
                 .map(UserTag::getTagCode)
                 .toList();
@@ -141,9 +168,8 @@ public class AccountQueryAppService {
 
         List<UserIdentity> identities = identityRepository.findByUserId(userId);
         for (UserIdentity identity : identities) {
-            if (IdentityType.fromCode(identity.getIdentityType()) == IdentityType.MOBILE ||
-                    IdentityType.fromCode(identity.getIdentityType()) == IdentityType.EMAIL) {
-                identityType = identity.getIdentityType();
+            if (isAccountIdentityType(identity.getIdentityType())) {
+                identityType = normalizeAccountIdentityType(identity.getIdentityType());
                 try {
                     identityValue = fieldEncryptor.decrypt(identity.getIdentityValue());
                 } catch (Exception e) {
@@ -187,7 +213,7 @@ public class AccountQueryAppService {
     public List<UserSearchDto> queryUserList(UserQuery query) {
         UserSearchCriteria criteria = UserSearchCriteria.builder()
                 .userId(query.getUserId())
-                .identityType(query.getIdentityType())
+                .identityType(normalizeAccountIdentityType(query.getIdentityType()))
                 .identityValue(query.getIdentityValue())
                 .nickname(query.getNickname())
                 .registerSource(query.getRegisterSource())
@@ -211,9 +237,8 @@ public class AccountQueryAppService {
             // 补充关联字段
             List<UserIdentity> identities = identityRepository.findByUserId(user.getUserId());
             for (UserIdentity identity : identities) {
-                if (IdentityType.fromCode(identity.getIdentityType()) == IdentityType.MOBILE ||
-                        IdentityType.fromCode(identity.getIdentityType()) == IdentityType.EMAIL) {
-                    dto.setIdentityType(identity.getIdentityType());
+                if (isAccountIdentityType(identity.getIdentityType())) {
+                    dto.setIdentityType(normalizeAccountIdentityType(identity.getIdentityType()));
                     try {
                         dto.setIdentityValue(fieldEncryptor.decrypt(identity.getIdentityValue()));
                     } catch (Exception e) {

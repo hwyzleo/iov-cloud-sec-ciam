@@ -25,6 +25,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -209,6 +210,46 @@ class AdminAccountAppServiceTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.updateAccount("U-1", "mobile", "13900000000", null, null, null, null, ADMIN_ID));
         assertEquals(CiamErrorCode.IDENTITY_CONFLICT, ex.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("缺陷修复：请求传大写 MOBILE/EMAIL 归一为域标签值入库（身份与主标识均小写）")
+    void createNormalizesUppercaseIdentityType() {
+        when(identityRepository.findByTypeAndValue("mobile", "13800000000")).thenReturn(Optional.empty());
+
+        String userId = service.createAccount("MOBILE", "13800000000", "Pwd@12345", "张三", 1,
+                null, true, null, ADMIN_ID);
+
+        assertNotNull(userId);
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).insert(userCaptor.capture());
+        assertEquals("mobile", userCaptor.getValue().getPrimaryIdentityType());
+        ArgumentCaptor<UserIdentity> identityCaptor = ArgumentCaptor.forClass(UserIdentity.class);
+        verify(identityRepository).insert(identityCaptor.capture());
+        assertEquals("mobile", identityCaptor.getValue().getIdentityType());
+        verify(identityRepository).findByTypeAndValue("mobile", "13800000000");
+    }
+
+    @Test
+    @DisplayName("缺陷修复：更新传大写 MOBILE 时按归一后的域标签值校验与更新")
+    void updateNormalizesUppercaseIdentityType() {
+        when(userRepository.findByUserId("U-1")).thenReturn(Optional.of(new User()));
+        when(identityRepository.findByTypeAndValue("mobile", "13900000000")).thenReturn(Optional.empty());
+        when(profileRepository.findByUserId("U-1")).thenReturn(Optional.empty());
+
+        service.updateAccount("U-1", "MOBILE", "13900000000", null, null, null, null, ADMIN_ID);
+
+        verify(identityRepository).findByTypeAndValue("mobile", "13900000000");
+        verify(identityRepository).updateIdentityValue(eq("U-1"), eq("mobile"), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("缺陷修复：不支持的账号类型拒绝为 701001")
+    void createRejectsUnsupportedIdentityType() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.createAccount("WECHAT", "wx-1", "Pwd@12345", null, 1, null, true, null, ADMIN_ID));
+        assertEquals(CiamErrorCode.INVALID_PARAM, ex.getErrorCode());
+        verify(userRepository, never()).insert(any(User.class));
     }
 
     // ---- DB 唯一索引并发兜底（§17.8）----

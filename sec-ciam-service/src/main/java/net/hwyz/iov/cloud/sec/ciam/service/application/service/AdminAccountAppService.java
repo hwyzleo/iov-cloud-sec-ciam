@@ -10,6 +10,8 @@ import net.hwyz.iov.cloud.sec.ciam.service.common.exception.CiamErrorCode;
 import net.hwyz.iov.cloud.sec.ciam.service.common.security.FieldEncryptor;
 import net.hwyz.iov.cloud.framework.common.util.DateTimeUtil;
 import net.hwyz.iov.cloud.sec.ciam.service.common.util.UserIdGenerator;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.IdentityType;
+import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.IdentityType;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.RegisterSource;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.enums.UserStatus;
 import net.hwyz.iov.cloud.sec.ciam.service.domain.model.User;
@@ -75,8 +77,10 @@ public class AdminAccountAppService {
     public String createAccount(String identityType, String identityValue, String password,
                                  String nickname, Integer gender, String registerSource,
                                  Boolean enabled, String remark, String adminId) {
+        // SEC-CIAM-DSN-CR-012 缺陷修复：入库前统一归一为域标签值（mobile/email），兼容 MPT 传 MOBILE/EMAIL
+        String normalizedIdentityType = normalizeAccountIdentityType(identityType);
         Optional<UserIdentity> existing = identityRepository.findByTypeAndValue(
-                identityType, identityValue);
+                normalizedIdentityType, identityValue);
         if (existing.isPresent()) {
             throw new BusinessException(CiamErrorCode.IDENTITY_CONFLICT);
         }
@@ -86,7 +90,7 @@ public class AdminAccountAppService {
         ensureNicknameAvailable(normalizedNickname, null);
 
         if (registerSource == null || registerSource.isEmpty()) {
-            registerSource = "MOBILE".equalsIgnoreCase(identityType)
+            registerSource = IdentityType.MOBILE.getCode().equals(normalizedIdentityType)
                     ? RegisterSource.ADMIN_MOBILE.getCode()
                     : RegisterSource.ADMIN_EMAIL.getCode();
         }
@@ -96,7 +100,7 @@ public class AdminAccountAppService {
                 .userId(userId)
                 .userStatus(UserStatus.PENDING.getCode())
                 .registerSource(registerSource)
-                .primaryIdentityType(identityType)
+                .primaryIdentityType(normalizedIdentityType)
                 .description(remark)
                 .build();
         userRepository.insert(user);
@@ -104,7 +108,7 @@ public class AdminAccountAppService {
         UserIdentity identity = UserIdentity.builder()
                 .identityId(UserIdGenerator.generate())
                 .userId(userId)
-                .identityType(identityType)
+                .identityType(normalizedIdentityType)
                 .identityValue(fieldEncryptor.encrypt(identityValue))
                 .identityHash(FieldEncryptor.hash(identityValue))
                 .verifiedFlag(0)
@@ -124,7 +128,7 @@ public class AdminAccountAppService {
         }
 
         log.info("管理员创建账号: userId={}, identityType={}, identityValue={}, adminId={}",
-                userId, identityType, identityValue, adminId);
+                userId, normalizedIdentityType, identityValue, adminId);
         return userId;
     }
 
@@ -147,14 +151,17 @@ public class AdminAccountAppService {
         userRepository.updateByUserId(user);
 
         if (identityType != null && identityValue != null) {
+            String normalizedIdentityType = normalizeAccountIdentityType(identityType);
             Optional<UserIdentity> existingIdentity = identityRepository.findByTypeAndValue(
-                    identityType, identityValue);
+                    normalizedIdentityType, identityValue);
             if (existingIdentity.isPresent() && !existingIdentity.get().getUserId().equals(userId)) {
                 throw new BusinessException(CiamErrorCode.IDENTITY_CONFLICT);
             }
+            user.setPrimaryIdentityType(normalizedIdentityType);
+            userRepository.updateByUserId(user);
             String hashedValue = FieldEncryptor.hash(identityValue);
             String encryptedValue = fieldEncryptor.encrypt(identityValue);
-            identityRepository.updateIdentityValue(userId, identityType, hashedValue, encryptedValue);
+            identityRepository.updateIdentityValue(userId, normalizedIdentityType, hashedValue, encryptedValue);
         }
 
         Optional<UserProfile> profileOpt = profileRepository.findByUserId(userId);
@@ -218,6 +225,31 @@ public class AdminAccountAppService {
             userRepository.physicalDeleteByUserId(userId);
             log.info("管理员删除账号: userId={}, adminId={}", userId, adminId);
         }
+    }
+
+    /**
+     * 归一账号（身份）类型为域标签值（SEC-CIAM-DSN-CR-012 缺陷修复）。
+     * <p>
+     * MPT 后台历史上传 {@code MOBILE}/{@code EMAIL} 大写值，而 {@code ciam_user_identity.identity_type}
+     * 与 {@code ciam_user.primary_identity_type} 约定为域标签值 {@code mobile}/{@code email}
+     * （{@code IdentityType}）。本方法对大小写不敏感归一，仅支持手机号与邮箱两类，
+     * 其余值拒绝为 {@code 701001}，避免再写入无法被查询链路识别的脏值。
+     *
+     * @param identityType 请求侧账号类型
+     * @return 域标签值（mobile/email）
+     */
+    private String normalizeAccountIdentityType(String identityType) {
+        if (identityType == null || identityType.isBlank()) {
+            throw new BusinessException(CiamErrorCode.INVALID_PARAM, "账号类型不能为空");
+        }
+        String trimmed = identityType.trim();
+        if (IdentityType.MOBILE.getCode().equalsIgnoreCase(trimmed)) {
+            return IdentityType.MOBILE.getCode();
+        }
+        if (IdentityType.EMAIL.getCode().equalsIgnoreCase(trimmed)) {
+            return IdentityType.EMAIL.getCode();
+        }
+        throw new BusinessException(CiamErrorCode.INVALID_PARAM, "不支持的账号类型: " + identityType);
     }
 
     private String normalizeNickname(String nickname) {
